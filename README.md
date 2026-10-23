@@ -45,3 +45,8 @@ Fill OAuth values in `oauth_secret.sh` and add users to `data/users.json`, then 
 ```
 
 Access the JupyterHub instance at https://localhost:32443 and log in with Google accounts listed in `users.json`.
+
+## Restart after full stop (i.e bare metal reboot)
+```bash
+minikube start 
+```
