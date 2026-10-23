@@ -18,6 +18,18 @@ nameserver 8.8.8.8
 options timeout:2 attempts:2
 EOF"
 
+minikube ssh "sudo apt-get update && sudo apt-get install -y cuda-toolkit && sudo ln -sf /usr/local/cuda/bin/nvidia-cuda-mps-control /usr/bin/nvidia-cuda-mps-control && sudo systemctl restart containerd"
+
+# Add the NVIDIA Helm repository
+helm repo add nvidia https://nvidia.github.io/gpu-operator
+helm repo update
+
+# Install the GPU Operator
+helm install gpu-operator nvidia/gpu-operator \
+  --namespace gpu-operator \
+  --create-namespace \
+  --set mps.enabled=true
+
 ## Setup storage class and volumes
 kubectl apply -f scratch/volumes.yaml
 

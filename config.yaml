@@ -121,8 +121,8 @@ hub:
             default: true
             cpu_limit: 8
             cpu_guarantee: 0.5
-            mem_limit: 32G
-            mem_guarantee: 8G
+            mem_limit: 64G
+            mem_guarantee: 16G
             nvidia.com/gpu: "0"
             env:
               LCG_VERSION:
