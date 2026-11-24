@@ -78,7 +78,7 @@ helm upgrade --cleanup-on-fail \
   --install jupyterhub jupyterhub/jupyterhub \
   --namespace default \
   --create-namespace \
-  --version=4.3.2 \
+  --version=4.4.4 \
   --timeout=600s \
   --values config.yaml
 
