@@ -56,6 +56,12 @@ bash ./scripts/oauth_secret.sh
 ## Add custom spawn page
 kube_create_or_update configmap jupyterhub-templates --from-file=assets/spawn.html
 
+## Spawn page profiles (profiles/*.yaml, read by the hub at every spawn page) and their scripts
+## (profiles/scripts/, mounted at /opt/profile-scripts in the notebook pods).
+## After editing them, re-running these two lines is enough: no helm upgrade needed.
+kube_create_or_update configmap jupyterhub-profiles --from-file=profiles/
+kube_create_or_update configmap jupyterhub-profile-scripts --from-file=profiles/scripts/
+
 #Set LCG versions to be used
 export LCG_VERSION=LCG_105
 export LCG_ARCH=x86_64-el9-gcc12-opt
@@ -88,11 +94,14 @@ done
 helm repo add sciencebox https://registry.cern.ch/chartrepo/sciencebox
 helm repo update
 kubectl apply -f cvmfs/volumes.yaml
+# post-renderer plugin: prefetcher crond without the debug output hard-coded in the chart
+helm plugin list | grep -q '^cvmfs-quiet-prefetcher' || helm plugin install cvmfs/quiet-prefetcher
 helm upgrade --cleanup-on-fail \
       --install sciencebox sciencebox/cvmfs \
       --namespace default \
       --create-namespace \
-      --values cvmfs/config.yaml 
+      --values cvmfs/config.yaml \
+      --post-renderer cvmfs-quiet-prefetcher
 
 printf "\033[1;36mWaiting for sciencebox-cvmfs daemonset rollout...\033[0m\n"
 kubectl rollout status daemonset/sciencebox-cvmfs --timeout=300s

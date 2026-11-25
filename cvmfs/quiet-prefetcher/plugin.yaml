@@ -1,0 +1,11 @@
+# Helm 4 post-renderer plugin for the sciencebox/cvmfs chart: runs the prefetcher's crond without
+# debug output (the chart hard-codes "-x ext,sch,proc,pars,misc,bit", which logs every minute).
+# Installed by deploy.sh: helm plugin install cvmfs/quiet-prefetcher
+apiVersion: v1
+type: postrenderer/v1
+name: cvmfs-quiet-prefetcher
+version: 0.1.0
+runtime: subprocess
+runtimeConfig:
+  platformCommand:
+    - command: "${HELM_PLUGIN_DIR}/post-render.sh"
