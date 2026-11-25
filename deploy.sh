@@ -9,6 +9,7 @@ KUBERNETES_VERSION='v1.34.0'
 # Directory for persisten user data and cvmfs cache on the host, mounted as `scratch` in the cluster
 LOCAL_SCRATCH_DIR='/scratch0'
 
+
 ## Start minikube
 minikube start --mount --mount-string=$LOCAL_SCRATCH_DIR:/scratch --mount-type=virtiofs \
 --driver=$MINIKUBE_DRIVER --kubernetes-version=$KUBERNETES_VERSION \
@@ -20,6 +21,15 @@ nameserver 1.1.1.1
 nameserver 8.8.8.8
 options timeout:2 attempts:2
 EOF"
+
+## Ingress controller (ingress-nginx) for HTTP(S) applications sharing this cluster,
+## e.g. tpcWebGUI (TPCReco/k8s). JupyterHub itself stays on NodePort 32443.
+## The controller listens on ports 80/443 of the minikube node (minikube ip);
+## external access needs forwarding of host ports 80/443 to it.
+minikube addons enable ingress
+printf "\033[1;36mWaiting for the ingress-nginx controller...\033[0m\n"
+kubectl wait --namespace ingress-nginx --for=condition=ready pod \
+  --selector=app.kubernetes.io/component=controller --timeout=300s
 
 ## Setup storage class and volumes
 kubectl apply -f scratch/volumes.yaml
