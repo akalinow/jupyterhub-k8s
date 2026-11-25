@@ -22,15 +22,6 @@ nameserver 8.8.8.8
 options timeout:2 attempts:2
 EOF"
 
-## Ingress controller (ingress-nginx) for HTTP(S) applications sharing this cluster,
-## e.g. tpcWebGUI (TPCReco/k8s). JupyterHub itself stays on NodePort 32443.
-## The controller listens on ports 80/443 of the minikube node (minikube ip);
-## external access needs forwarding of host ports 80/443 to it.
-minikube addons enable ingress
-printf "\033[1;36mWaiting for the ingress-nginx controller...\033[0m\n"
-kubectl wait --namespace ingress-nginx --for=condition=ready pod \
-  --selector=app.kubernetes.io/component=controller --timeout=300s
-
 ## Setup storage class and volumes
 kubectl apply -f scratch/volumes.yaml
 

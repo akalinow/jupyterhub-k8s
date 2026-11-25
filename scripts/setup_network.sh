@@ -3,12 +3,11 @@ set -euo pipefail
 
 # Setup persistent network forwarding for external access to the minikube cluster:
 #   32443   JupyterHub (proxy-public NodePort)
-#   80/443  ingress-nginx controller (minikube ingress addon), e.g. tpcWebGUI
 # Run this script after minikube is started. It can be re-run safely: existing rules are
 # not added again. If the minikube IP changes, remove the old rules first
 # (sudo iptables -t nat -S | grep <old ip>).
 
-PORTS=(32443 80 443)
+PORTS=(32443)
 
 MINIKUBE_IP=$(minikube ip)
 echo "Setting up port forwarding for minikube IP: ${MINIKUBE_IP}, ports: ${PORTS[*]}"
