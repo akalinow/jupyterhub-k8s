@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 MINIKUBE_DRIVER='docker'
 
 #   - k8s releases: https://github.com/kubernetes/kubernetes/releases
@@ -24,27 +27,41 @@ kubectl apply -f scratch/volumes.yaml
 ## Setup network forwarding for external access
 #./scripts/setup_network.sh
 
-## Create TLS secret
-kubectl create secret tls tls-secret --cert=jupyterhub_CA.crt --key=jupyterhub_CA_pkcs1.pem 
+# Create-or-update helper: renders the object client-side and applies it,
+# so re-running this script does not fail on already existing objects.
+kube_create_or_update() {
+  kubectl create "$@" --dry-run=client -o yaml | kubectl apply -f -
+}
 
-## Add OAuth secret
-./scripts/oauth_secret.sh
+## Create TLS secret
+kube_create_or_update secret tls tls-secret --cert=jupyterhub_CA.crt --key=jupyterhub_CA_pkcs1.pem
+
+## Add OAuth secret (the script uses plain `kubectl create`, so remove any old secret first)
+kubectl delete secret google-oauth-secret --ignore-not-found
+bash ./scripts/oauth_secret.sh
 
 ## Add allowed users secret
 ./scripts/users_secret.sh assets/users.json
 
 ## Add custom spawn page
-kubectl create configmap jupyterhub-templates --from-file=assets/spawn.html 
+kube_create_or_update configmap jupyterhub-templates --from-file=assets/spawn.html
 
 #Set LCG versions to be used
 export LCG_VERSION=LCG_105
 export LCG_ARCH=x86_64-el9-gcc12-opt
-kubectl create configmap configs --from-literal=LCG_VERSION=$LCG_VERSION --from-literal=LCG_ARCH=$LCG_ARCH
+kube_create_or_update configmap configs --from-literal=LCG_VERSION=$LCG_VERSION --from-literal=LCG_ARCH=$LCG_ARCH
 
-# Prefetch container images
-kubectl run busybox --rm -it --image=gitlab-registry.cern.ch/akalinow/cmssw-docker/el9-cms:latest -- /bin/sh
-kubectl run busybox --rm -it --image=kalinow/tensorflow-gpu:TF2.20 -- /bin/sh
-kubectl run busybox --rm -it --image=busybox:latest -- /bin/sh
+# Prefetch container images into the minikube node (non-interactive).
+# Keep this list in sync with the profile images in config.yaml.
+PREFETCH_IMAGES=(
+  gitlab-registry.cern.ch/akalinow/cmssw-docker/el9-cms:latest
+  akalinow/tensorflow-gpu:TF2.20
+  busybox:latest
+)
+for image in "${PREFETCH_IMAGES[@]}"; do
+  printf "\033[1;36mPulling %s...\033[0m\n" "$image"
+  minikube ssh -- docker pull "$image"
+done
 
 ## Add cvmfs 
 helm repo add sciencebox https://registry.cern.ch/chartrepo/sciencebox
@@ -69,7 +86,7 @@ kubectl apply -f cvmfs/test-pod.yaml
 printf "\033[1;36mWaiting for cvmfs-test pod to be ready...\033[0m\n"
 kubectl wait --for=condition=ready pod/cvmfs-test --timeout=300s
 kubectl cp cvmfs/fetch_cvmfs.sh cvmfs-test:/tmp/fetch_cvmfs.sh
-kubectl exec cvmfs-test -- sh /tmp/fetch_cvmfs.sh
+kubectl exec cvmfs-test -- sh /tmp/fetch_cvmfs.sh || printf "\033[1;33mcvmfs prefetch failed (non-fatal), continuing\033[0m\n"
 
 ## Add JupyterHub
 helm repo add jupyterhub https://hub.jupyter.org/helm-chart/

@@ -4,7 +4,7 @@ set -euo pipefail
 # Block commits that modify template secrets/user lists.
 blocked_files=(
   "scripts/oauth_secret.sh"
-  "data/users.json"
+  "assets/users.json"
 )
 
 for file in "${blocked_files[@]}"; do
