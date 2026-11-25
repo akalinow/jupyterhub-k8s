@@ -1,0 +1,36 @@
+# TPCReco working copy on the host (/scratch0/WarsawTPC/TPCReco = node /scratch/WarsawTPC/TPCReco),
+# compiled by the build-tpcreco Job and mounted read-only at the same path in the WarsawTPC
+# notebooks: TPCReco compiles source paths (e.g. resources/) into the binaries.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: tpcreco-src
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: Immediate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: tpcreco-src-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: tpcreco-src
+  hostPath:
+    path: /scratch/WarsawTPC/TPCReco
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tpcreco-src-pvc
+spec:
+  storageClassName: tpcreco-src
+  accessModes:
+    - ReadOnlyMany
+  resources:
+    requests:
+      storage: 10Gi

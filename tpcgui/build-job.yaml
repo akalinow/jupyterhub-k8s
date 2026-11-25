@@ -1,0 +1,57 @@
+# Build the TPCReco working copy /scratch0/WarsawTPC/TPCReco (PV tpcreco-src-pv, tpcgui/volumes.yaml)
+# into host /scratch0/jupyterhub/tpcreco for the tpcWebGUI launcher of the WarsawTPC profile.
+# Started by deploy.sh; re-run after changing the source (incremental build):
+#   kubectl delete job build-tpcreco --ignore-not-found && kubectl apply -f tpcgui/build-job.yaml
+#   kubectl logs -f job/build-tpcreco
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: build-tpcreco
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      initContainers:
+        # the hostPath directory is created by root: hand it to the notebook user
+        - name: fix-ownership
+          image: busybox
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command: ["sh", "-c", "chown 1000:100 /opt/TPCReco"]
+          volumeMounts:
+            - { name: tpcreco, mountPath: /opt/TPCReco }
+      containers:
+        - name: build
+          image: docker.io/elitpc/tpcreco-with_tf:latest
+          imagePullPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 100
+          command: ["/bin/bash", "/opt/tpcgui/build-tpcreco.sh"]
+          env:
+            # same paths as in the notebook pods: paths are compiled into the binaries
+            - { name: SRC, value: /scratch/WarsawTPC/TPCReco }
+            - { name: CACHE, value: /opt/TPCReco }
+            - { name: JOBS, value: "8" }
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+            limits: { memory: 16Gi }            # ~2 GiB per compilation job
+          volumeMounts:
+            - { name: tpcgui, mountPath: /opt/tpcgui, readOnly: true }
+            - { name: tpcreco, mountPath: /opt/TPCReco }
+            - { name: tpcreco-src, mountPath: /scratch/WarsawTPC/TPCReco, readOnly: true }
+      volumes:
+        - name: tpcreco-src
+          persistentVolumeClaim:
+            claimName: tpcreco-src-pvc
+            readOnly: true
+        - name: tpcgui
+          configMap:
+            name: tpcgui
+        - name: tpcreco
+          hostPath:
+            path: /scratch/jupyterhub/tpcreco
+            type: DirectoryOrCreate

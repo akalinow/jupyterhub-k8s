@@ -67,6 +67,35 @@ into minikube by hand from a local archive:
 minikube image load elitpc_tpcreco-with_tf_latest.tar
 ```
 
+### TPC GUI in the WarsawTPC profile
+
+The `WarsawTPC` profile has a **TPC GUI** entry in the JupyterLab launcher: the TPCReco event
+display `tpcWebGUI`, started and proxied by `jupyter-server-proxy` (installed in the image, see
+TPCReco `docker/Dockerfile`) at `https://<hub>/user/<name>/tpcgui/`. It runs inside the user's
+server, so it is protected by the JupyterHub login, and every user has their own GUI instance.
+
+* `tpcgui/`: launcher configuration (`jupyter_server_config.json`), start script (`tpcgui.sh`),
+  default GUI configuration (`tpcwebgui.json`), all in the ConfigMap `tpcgui`,
+* TPCReco is compiled by the Job `build-tpcreco` (`tpcgui/build-job.yaml`, started by `deploy.sh`)
+  from the working copy `/scratch0/WarsawTPC/TPCReco`, as it is (uncommitted changes included).
+  The working copy is the PersistentVolume `tpcreco-src-pv` (`tpcgui/volumes.yaml`), mounted
+  read-only at `/scratch/WarsawTPC/TPCReco` in the Job and in the notebooks: the same path, because
+  source paths (e.g. `resources/`) are compiled into the binaries. The build directory and the
+  installation are in `/scratch0/jupyterhub/tpcreco`, mounted read-only at `/opt/TPCReco`; nothing
+  is written into the working copy. After changing the source, rebuild (incremental):
+  ```bash
+  kubectl delete job build-tpcreco --ignore-not-found && kubectl apply -f tpcgui/build-job.yaml
+  kubectl logs -f job/build-tpcreco
+  ```
+  Do not rebuild while people use the GUI: running GUIs keep the old libraries until reopened.
+* data: `/scratch0/WarsawTPC/HIgS_2022` and `HIgS_2026` (CIFS shares) as `/data/HIgS_2022`,
+  `/data/HIgS_2026`; the shares must be mounted on the host before minikube starts,
+* per user: `~/tpcgui/output/` output ROOT files, `~/tpcgui/tpcgui.log` log, and an optional
+  `~/tpcgui/tpcwebgui.json` that replaces the default configuration (e.g. other input files).
+
+If the image is reloaded from an archive made before this change, add the proxy again:
+`pip3 install 'jupyter-server-proxy==4.*'` in the image (TPCReco `docker/Dockerfile` has it).
+
 Access the JupyterHub instance at https://localhost:32443 and log in with Google accounts listed in `users.json`.
 
 ## Restart after full stop (i.e bare metal reboot)

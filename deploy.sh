@@ -61,6 +61,17 @@ export LCG_VERSION=LCG_105
 export LCG_ARCH=x86_64-el9-gcc12-opt
 kube_create_or_update configmap configs --from-literal=LCG_VERSION=$LCG_VERSION --from-literal=LCG_ARCH=$LCG_ARCH
 
+## TPC GUI (tpcWebGUI) in the WarsawTPC profile: jupyter-server-proxy launcher + TPCReco build
+## from the working copy /scratch0/WarsawTPC/TPCReco (PersistentVolume tpcreco-src-pv)
+kubectl apply -f tpcgui/volumes.yaml
+kube_create_or_update configmap tpcgui \
+  --from-file=tpcgui/jupyter_server_config.json --from-file=tpcgui/tpcgui.sh \
+  --from-file=tpcgui/tpcwebgui.json --from-file=tpcgui/build-tpcreco.sh
+# (re)build TPCReco: incremental (fast when the source is unchanged); the first build takes 10-20 min and runs
+# in the background (kubectl logs -f job/build-tpcreco)
+kubectl delete job build-tpcreco --ignore-not-found
+kubectl apply -f tpcgui/build-job.yaml
+
 # Prefetch container images into the minikube node (non-interactive).
 # Keep this list in sync with the profile images in config.yaml.
 PREFETCH_IMAGES=(

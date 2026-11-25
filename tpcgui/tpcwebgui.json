@@ -1,0 +1,21 @@
+{
+  "input": {
+    "dataFile": "/data/HIgS_2022/20220412_extTrg_CO2_190mbar_DT1470ET/CoBo0_AsAd0_2022-04-12T08:03:44.531_0000.graw,/data/HIgS_2022/20220412_extTrg_CO2_190mbar_DT1470ET/CoBo0_AsAd1_2022-04-12T08:03:44.533_0000.graw,/data/HIgS_2022/20220412_extTrg_CO2_190mbar_DT1470ET/CoBo0_AsAd2_2022-04-12T08:03:44.536_0000.graw,/data/HIgS_2022/20220412_extTrg_CO2_190mbar_DT1470ET/CoBo0_AsAd3_2022-04-12T08:03:44.540_0000.graw",
+    "geometryFile": "geometry_ELITPC_190mbar_3332Vdrift_25MHz.dat",
+    "readNEvents": -1
+  },
+  "conditions": {
+    "samplingRate": 25.0,
+    "pressure": 190
+  },
+  "pedestal": {
+    "remove": true,
+    "minPedestalCell": 10,
+    "maxPedestalCell": 50,
+    "minSignalCell": 2,
+    "maxSignalCell": 500
+  },
+  "display": {
+    "develMode": true
+  }
+}

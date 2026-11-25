@@ -280,7 +280,7 @@ hub:
                         rm -rf $KERNEL_DIR/*
 
         - display_name: "WarsawTPC"
-          description: "TPCReco, TensorFlow NO GPU support"
+          description: "TPCReco, TensorFlow NO GPU support, TPC GUI in the launcher"
           kubespawner_override:
             image: docker.io/elitpc/tpcreco-with_tf:latest
             image_pull_policy: Never
@@ -289,6 +289,63 @@ hub:
             mem_limit: 32G
             mem_guarantee: 8G
             nvidia.com/gpu: "1"
+            # TPC GUI (tpcWebGUI) through jupyter-server-proxy: launcher entry "TPC GUI",
+            # https://<hub>/user/<name>/tpcgui/ (see tpcgui/ and README.md).
+            # Dicts: merged with the volumes of singleuser.storage (home, cvmfs, ...)
+            volumes:
+              10-tpcgui:
+                name: tpcgui
+                configMap:
+                  name: tpcgui
+                  defaultMode: 0755
+              11-tpcreco:
+                name: tpcreco
+                hostPath:
+                  path: /scratch/jupyterhub/tpcreco    # built by the build-tpcreco Job
+                  type: DirectoryOrCreate
+              12-higs2022:
+                name: higs2022
+                hostPath:
+                  path: /scratch/WarsawTPC/HIgS_2022   # CIFS share on the host (/scratch0/...)
+                  type: Directory
+              13-higs2026:
+                name: higs2026
+                hostPath:
+                  path: /scratch/WarsawTPC/HIgS_2026
+                  type: Directory
+              14-tpcreco-src:
+                name: tpcreco-src
+                persistentVolumeClaim:
+                  claimName: tpcreco-src-pvc     # TPCReco working copy (tpcgui/volumes.yaml)
+                  readOnly: true
+            volume_mounts:
+              10-tpcgui:
+                name: tpcgui
+                mountPath: /opt/tpcgui
+                readOnly: true
+              10-tpcgui-proxy:
+                name: tpcgui
+                # a full config file: jupyter_server_config.d/*.json is only read for enabling extensions
+                mountPath: /usr/local/etc/jupyter/jupyter_server_config.json
+                subPath: jupyter_server_config.json
+                readOnly: true
+              11-tpcreco:
+                name: tpcreco
+                mountPath: /opt/TPCReco
+                readOnly: true
+              12-higs2022:
+                name: higs2022
+                mountPath: /data/HIgS_2022
+                readOnly: true
+              13-higs2026:
+                name: higs2026
+                mountPath: /data/HIgS_2026
+                readOnly: true
+              # same path as in the build-tpcreco Job: source paths are compiled into the binaries
+              14-tpcreco-src:
+                name: tpcreco-src
+                mountPath: /scratch/WarsawTPC/TPCReco
+                readOnly: true
             cmd:
             - /bin/bash
             - -lc

@@ -1,0 +1,17 @@
+{
+  "ServerProxy": {
+    "servers": {
+      "tpcgui": {
+        "command": ["/bin/bash", "/opt/tpcgui/tpcgui.sh", "{port}"],
+        "absolute_url": false,
+        "timeout": 600,
+        "new_browser_tab": true,
+        "launcher_entry": {
+          "enabled": true,
+          "title": "TPC GUI",
+          "category": "Notebook"
+        }
+      }
+    }
+  }
+}
