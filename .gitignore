@@ -6,3 +6,18 @@ oauth_secret.sh
 users.json
 
 
+
+# ignore TLS certificates and keys (host specific)
+*.key
+*.crt
+
+# ignore container image archives
+*.tar
+
+# ignore local install artifacts
+install-dir/
+
+# ignore local config experiments
+config_new.yaml
+cvmfs/config_test.yaml
+scienceboc_all.yaml
