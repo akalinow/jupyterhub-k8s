@@ -72,7 +72,8 @@ kube_create_or_update configmap configs --from-literal=LCG_VERSION=$LCG_VERSION 
 kubectl apply -f tpcgui/volumes.yaml
 kube_create_or_update configmap tpcgui \
   --from-file=tpcgui/jupyter_server_config.json --from-file=tpcgui/tpcgui.sh \
-  --from-file=tpcgui/tpcwebgui.json --from-file=tpcgui/build-tpcreco.sh
+  --from-file=tpcgui/tpcwebgui.json --from-file=tpcgui/build-tpcreco.sh \
+  --from-file=tpcgui/path-map.txt
 # (re)build TPCReco: incremental (fast when the source is unchanged); the first build takes 10-20 min and runs
 # in the background (kubectl logs -f job/build-tpcreco)
 kubectl delete job build-tpcreco --ignore-not-found

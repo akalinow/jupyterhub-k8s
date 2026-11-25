@@ -7,7 +7,12 @@
 # has no access token: JupyterHub authenticates every request to the user's server.
 #
 # TPCReco installation: /opt/TPCReco (read-only, built by the build-tpcreco Job).
-# Configuration: ~/tpcgui/tpcwebgui.json if present, else the default /opt/tpcgui/tpcwebgui.json.
+# Configuration, first found of:
+#   ~/tpcgui/tpcwebgui.json                  personal configuration
+#   /opt/tpcgui-config/webGUI.json           shared one: host /scratch0/WarsawTPC/config/webGUI.json
+#   /opt/tpcgui/tpcwebgui.json               built-in default (HIgS 2022)
+# Path prefixes of other machines are replaced by the pod paths (/opt/tpcgui/path-map.txt); the
+# configuration used is written to ~/tpcgui/run-config.json.
 # Output files: ~/tpcgui/output/TPCReco_<start time>_<input>.root, log: ~/tpcgui/tpcgui.log
 set -euo pipefail
 
@@ -21,8 +26,18 @@ if [[ ! -x "$INSTALL/bin/tpcWebGUI" ]]; then
 fi
 
 mkdir -p "$USER_DIR/output" "$USER_DIR/home/.tpcreco/config"
-CONFIG=/opt/tpcgui/tpcwebgui.json
-[[ -f "$USER_DIR/tpcwebgui.json" ]] && CONFIG="$USER_DIR/tpcwebgui.json"
+for CONFIG in "$USER_DIR/tpcwebgui.json" /opt/tpcgui-config/webGUI.json /opt/tpcgui/tpcwebgui.json; do
+  [[ -f "$CONFIG" ]] && break
+done
+# exact-text prefix replacement (no regular expressions: paths contain dots)
+RUN_CONFIG="$USER_DIR/run-config.json"
+content=$(<"$CONFIG")
+while read -r from to; do
+  [[ -z "$from" || "$from" == \#* ]] && continue
+  content=${content//"$from"/"$to"}
+done < /opt/tpcgui/path-map.txt
+printf '%s\n' "$content" > "$RUN_CONFIG"
+echo "$(date -u +%FT%TZ) tpcgui: configuration $CONFIG -> $RUN_CONFIG" >> "$USER_DIR/tpcgui.log"
 
 # allowedOptions.json of the installed version, in a private HOME: does not touch ~/.tpcreco
 # of the user's own TPCReco builds
@@ -35,7 +50,7 @@ export LD_LIBRARY_PATH="$INSTALL/lib:${TENSORFLOW_ROOT}/lib:${LD_LIBRARY_PATH:-}
 export TPCRECO_RESOURCES="$INSTALL/resources"
 
 cd "$USER_DIR/output"
-exec "$INSTALL/bin/tpcWebGUI" "$CONFIG" \
+exec "$INSTALL/bin/tpcWebGUI" "$RUN_CONFIG" \
   --web.port "$PORT" --web.bindAddress 127.0.0.1 \
   --output.fileName "TPCReco_$(date -u +%Y%m%dT%H%M%SZ)" \
   >> "$USER_DIR/tpcgui.log" 2>&1

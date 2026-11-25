@@ -1,6 +1,19 @@
 # WarsawTPC: ELITPC image with TPCReco runtime, TensorFlow (no GPU), and the TPC GUI
 display_name: "WarsawTPC"
 description: "TPCReco, TensorFlow NO GPU support, TPC GUI in the launcher"
+# Choice on the spawn page: open JupyterLab (as before) or go straight to the TPC GUI.
+# JupyterLab stays reachable from the GUI at https://<hub>/user/<name>/lab
+profile_options:
+  start:
+    display_name: "Start with"
+    choices:
+      lab:
+        display_name: "JupyterLab"
+        default: true
+      tpcgui:
+        display_name: "TPC GUI"
+        kubespawner_override:
+          default_url: /tpcgui/
 kubespawner_override:
   image: docker.io/elitpc/tpcreco-with_tf:latest
   image_pull_policy: Never
@@ -38,6 +51,11 @@ kubespawner_override:
       persistentVolumeClaim:
         claimName: tpcreco-src-pvc     # TPCReco working copy (tpcgui/volumes.yaml)
         readOnly: true
+    15-tpcgui-config:
+      name: tpcgui-config
+      hostPath:
+        path: /scratch/WarsawTPC/config      # shared GUI configuration: webGUI.json
+        type: Directory
   volume_mounts:
     10-tpcgui:
       name: tpcgui
@@ -65,6 +83,10 @@ kubespawner_override:
     14-tpcreco-src:
       name: tpcreco-src
       mountPath: /scratch/WarsawTPC/TPCReco
+      readOnly: true
+    15-tpcgui-config:
+      name: tpcgui-config
+      mountPath: /opt/tpcgui-config
       readOnly: true
   # TensorFlow off LD_LIBRARY_PATH, then jupyterhub-singleuser
   cmd: ["/bin/bash", "-l", "/opt/profile-scripts/warsawtpc-start.sh"]

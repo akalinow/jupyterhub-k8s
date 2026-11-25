@@ -1,0 +1,9 @@
+# Path prefixes in GUI configuration files -> paths in the notebook pods.
+# tpcgui.sh replaces them (exact text, in order) in the configuration before starting tpcWebGUI,
+# so configurations written for other machines work unchanged. One "FROM TO" pair per line.
+/home/akalinow/scratch/ELITPC/data/HIgS_2026 /data/HIgS_2026
+/home/akalinow/scratch/ELITPC/data/HIgS_2022 /data/HIgS_2022
+/scratch/WarsawTPC/HIgS_2026 /data/HIgS_2026
+/scratch/WarsawTPC/HIgS_2022 /data/HIgS_2022
+/scratch0/WarsawTPC/HIgS_2026 /data/HIgS_2026
+/scratch0/WarsawTPC/HIgS_2022 /data/HIgS_2022

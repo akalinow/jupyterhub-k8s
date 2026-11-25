@@ -120,8 +120,13 @@ server, so it is protected by the JupyterHub login, and every user has their own
   Do not rebuild while people use the GUI: running GUIs keep the old libraries until reopened.
 * data: `/scratch0/WarsawTPC/HIgS_2022` and `HIgS_2026` (CIFS shares) as `/data/HIgS_2022`,
   `/data/HIgS_2026`; the shares must be mounted on the host before minikube starts,
-* per user: `~/tpcgui/output/` output ROOT files, `~/tpcgui/tpcgui.log` log, and an optional
-  `~/tpcgui/tpcwebgui.json` that replaces the default configuration (e.g. other input files).
+* GUI configuration, first found of: `~/tpcgui/tpcwebgui.json` (personal), the shared
+  `/scratch0/WarsawTPC/config/webGUI.json` (mounted at `/opt/tpcgui-config`; point the
+  `webGUI.json` symlink to another file to switch), the built-in `tpcgui/tpcwebgui.json`.
+  Paths of other machines in it are replaced by the pod paths listed in `tpcgui/path-map.txt`
+  (e.g. `/home/akalinow/scratch/ELITPC/data/HIgS_2026` → `/data/HIgS_2026`); `/scratch_cmsse`
+  paths work unchanged. The configuration actually used is `~/tpcgui/run-config.json`,
+* per user: `~/tpcgui/output/` output ROOT files, `~/tpcgui/tpcgui.log` log.
 
 If the image is reloaded from an archive made before this change, add the proxy again:
 `pip3 install 'jupyter-server-proxy==4.*'` in the image (TPCReco `docker/Dockerfile` has it).
