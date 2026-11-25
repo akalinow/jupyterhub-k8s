@@ -14,6 +14,11 @@
 # Path prefixes of other machines are replaced by the pod paths (/opt/tpcgui/path-map.txt); the
 # configuration used is written to ~/tpcgui/run-config.json.
 # Output files: ~/tpcgui/output/TPCReco_<start time>_<input>.root, log: ~/tpcgui/tpcgui.log
+#
+# Exit button of the GUI, on a server started with "Start with: TPC GUI" (default URL /tpcgui/):
+# the user's server is stopped too, so the next visit of the hub shows the spawn page. This uses
+# the server's JupyterHub API token; the hub grants it the scope to stop its own server only for
+# that choice (hub.extraConfig 05-server-token-scopes.py in config.yaml).
 set -euo pipefail
 
 PORT="$1"
@@ -50,7 +55,33 @@ export LD_LIBRARY_PATH="$INSTALL/lib:${TENSORFLOW_ROOT}/lib:${LD_LIBRARY_PATH:-}
 export TPCRECO_RESOURCES="$INSTALL/resources"
 
 cd "$USER_DIR/output"
-exec "$INSTALL/bin/tpcWebGUI" "$RUN_CONFIG" \
+LOG="$USER_DIR/tpcgui.log"
+LOG_START=$(stat -c %s "$LOG")
+status=0
+"$INSTALL/bin/tpcWebGUI" "$RUN_CONFIG" \
   --web.port "$PORT" --web.bindAddress 127.0.0.1 \
   --output.fileName "TPCReco_$(date -u +%Y%m%dT%H%M%SZ)" \
-  >> "$USER_DIR/tpcgui.log" 2>&1
+  >> "$LOG" 2>&1 || status=$?
+
+# stopped with the Exit button (not by a signal or a crash) on a "TPC GUI" server: stop the server
+if [[ $status -eq 0 && "${JUPYTERHUB_DEFAULT_URL:-}" == /tpcgui* ]] \
+   && tail -c +$((LOG_START + 1)) "$LOG" | grep -q "Exit requested from the browser"; then
+  echo "$(date -u +%FT%TZ) tpcgui: Exit in the GUI, stopping the JupyterHub server" >> "$LOG"
+  python3 - >> "$LOG" 2>&1 <<'EOF' || true
+import json, os, urllib.parse, urllib.request
+api = os.environ["JUPYTERHUB_API_URL"]
+headers = {"Authorization": "token " + os.environ["JUPYTERHUB_API_TOKEN"]}
+try:
+    # the hub user name from the hub: JUPYTERHUB_USER is overridden in config.yaml (02-user-env.py)
+    # with the escaped name used for the home directories
+    with urllib.request.urlopen(urllib.request.Request(api + "/user", headers=headers), timeout=30) as response:
+        user = urllib.parse.quote(json.load(response)["name"], safe="")
+    name = os.environ.get("JUPYTERHUB_SERVER_NAME", "")
+    url = api + f"/users/{user}/" + (f"servers/{urllib.parse.quote(name, safe='')}" if name else "server")
+    with urllib.request.urlopen(urllib.request.Request(url, method="DELETE", headers=headers), timeout=30) as response:
+        print("tpcgui: server stop requested, HTTP", response.status)
+except Exception as error:
+    print("tpcgui: could not stop the server:", error)
+EOF
+fi
+exit $status

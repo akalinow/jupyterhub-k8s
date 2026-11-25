@@ -107,6 +107,16 @@ hub:
             "JUPYTERHUB_USER": "{username}",
             "JUPYTERHUB_USER_ESCAPED": "{escaped_username}"
         }
+      05-server-token-scopes.py: |
+        # Scopes of the server's JUPYTERHUB_API_TOKEN: the default "server" role plus stopping its
+        # own server (servers!server, as the user can with "Stop My Server"). Used by the Exit button
+        # of the TPC GUI on servers started with "Start with: TPC GUI" (tpcgui/tpcgui.sh checks it).
+        # Not per profile: the token is created before the spawn page selection is applied.
+        c.KubeSpawner.server_token_scopes = [
+            "users:activity!user",
+            "access:servers!server",
+            "servers!server",
+        ]
   config:
     Authenticator: {}
     GoogleOAuthenticator:
