@@ -1,0 +1,29 @@
+# Generic HEP: CMS EL9 image with LCG software from cvmfs (ROOT, Pythia, Geant4, ...)
+display_name: "Generic HEP"
+description: "ROOT, Pythia, Geant4, etc."
+default: true
+kubespawner_override:
+  image: gitlab-registry.cern.ch/akalinow/cmssw-docker/el9-cms:latest
+  image_pull_policy: Always
+  cpu_limit: 8
+  cpu_guarantee: 0.5
+  mem_limit: 64G
+  mem_guarantee: 16G
+  nvidia.com/gpu: "0"
+  env:
+    LCG_VERSION:
+      valueFrom:
+        configMapKeyRef:
+          name: configs
+          key: LCG_VERSION
+    LCG_ARCH:
+      valueFrom:
+        configMapKeyRef:
+          name: configs
+          key: LCG_ARCH
+  # LCG kernels, ROOT tutorials, .bash_profile, then jupyterhub-singleuser
+  cmd: ["/bin/bash", "-l", "/opt/profile-scripts/hep-start.sh"]
+  lifecycle_hooks:
+    postStart:
+      exec:
+        command: ["/bin/bash", "-c", "mkdir -p $HOME/.jupyter"]

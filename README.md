@@ -67,6 +67,36 @@ into minikube by hand from a local archive:
 minikube image load elitpc_tpcreco-with_tf_latest.tar
 ```
 
+### Spawn page profiles
+
+The images offered on the spawn page are defined one per file in `profiles/`:
+
+```
+profiles/
+├── 01-generic-hep.yaml      # one KubeSpawner profile each; offered in file name order
+├── 02-ai-ml.yaml
+├── 03-warsawtpc.yaml
+├── openmc.yaml.disabled     # hidden: only *.yaml files are offered
+└── scripts/                 # start/postStart scripts, in the notebook pods at /opt/profile-scripts
+    ├── hep-start.sh
+    ├── warsawtpc-start.sh
+    ├── openmc-poststart.sh
+    └── remove-kernels.sh
+```
+
+`deploy.sh` stores them in the ConfigMaps `jupyterhub-profiles` and `jupyterhub-profile-scripts`.
+The hub reads the profile files at every spawn page (`hub.extraConfig` `04-profiles.py` in
+`config.yaml`), so after editing a profile or a script only the ConfigMaps need updating, no
+`helm upgrade` (the change reaches the hub pod within about a minute):
+
+```bash
+kubectl create configmap jupyterhub-profiles --from-file=profiles/ --dry-run=client -o yaml | kubectl apply -f -
+kubectl create configmap jupyterhub-profile-scripts --from-file=profiles/scripts/ --dry-run=client -o yaml | kubectl apply -f -
+```
+
+To hide a profile, rename it so it does not end in `.yaml`; to show it again, rename it back.
+A profile file that cannot be parsed is skipped (see `kubectl logs deploy/hub`).
+
 ### TPC GUI in the WarsawTPC profile
 
 The `WarsawTPC` profile has a **TPC GUI** entry in the JupyterLab launcher: the TPCReco event
