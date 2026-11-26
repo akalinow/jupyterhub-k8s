@@ -30,11 +30,17 @@ hub:
     - name: profiles
       configMap:
         name: jupyterhub-profiles
+    - name: spawn-logo
+      configMap:
+        name: jupyterhub-spawn-logo
+        optional: true
   extraVolumeMounts:
       - name: custom-templates
         mountPath: /usr/local/share/jupyterhub/custom_templates
       - name: profiles
         mountPath: /usr/local/etc/jupyterhub/profiles
+      - name: spawn-logo
+        mountPath: /usr/local/share/jupyterhub/static/custom
   extraEnv:
     OAUTH_CLIENT_ID:
       valueFrom:
@@ -117,6 +123,25 @@ hub:
             "access:servers!server",
             "servers!server",
         ]
+      06-spawn-logo.py: |
+        # Image left of the selection menu on the spawn page (assets/spawn.html) and the page it
+        # links to: ConfigMap jupyterhub-spawn-logo (deploy.sh: SPAWN_LOGO, SPAWN_LOGO_LINK), mounted
+        # at /hub/static/custom/: the image file, and the URL in the key "link" (optional).
+        # Read at hub start: after changing them, restart the hub.
+        import glob
+        import os
+
+        LOGO_DIR = "/usr/local/share/jupyterhub/static/custom"
+        logos = sorted(f for f in glob.glob(os.path.join(LOGO_DIR, "*"))
+                       if os.path.isfile(f) and os.path.basename(f) != "link")
+        if logos:
+            spawn_vars = {"spawn_logo": "custom/" + os.path.basename(logos[0])}
+            link_file = os.path.join(LOGO_DIR, "link")
+            if os.path.isfile(link_file):
+                with open(link_file) as f:
+                    spawn_vars["spawn_logo_link"] = f.read().strip()
+            # update(): keeps template_vars of hub.config (announcement)
+            c.JupyterHub.template_vars.update(spawn_vars)
   config:
     Authenticator: {}
     GoogleOAuthenticator:

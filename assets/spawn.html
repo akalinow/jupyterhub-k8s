@@ -1,4 +1,7 @@
 {% extends "page.html" %}
+{#- Spawn page. The image left of the selection menu (SPAWN_LOGO in deploy.sh, served from
+    /hub/static/custom/) links to SPAWN_LOGO_LINK; spawn_logo and spawn_logo_link are set by
+    hub.extraConfig 06-spawn-logo.py in config.yaml. Without an image the menu is centered. #}
 
 {% block main %}
 <div class="container">
@@ -7,12 +10,25 @@
     <p>Select your environment configuration below to start your server.</p>
   </div>
 
-  <div class="row">
-    <div class="col-md-6 col-md-offset-3">
+  <div class="row justify-content-center align-items-start">
+    {% if spawn_logo %}
+    <div class="col-md-4 text-center mb-4">
+      {% if spawn_logo_link %}<a href="{{ spawn_logo_link }}" target="_blank" rel="noopener">{% endif %}
+      <img src="{{ static_url(spawn_logo) }}" alt="{{ spawn_logo_alt | default('Logo') }}"
+           class="img-fluid" style="max-height: 400px;">
+      {% if spawn_logo_link %}</a>{% endif %}
+    </div>
+    {% endif %}
+    <div class="col-md-8">
+      {% if error_message %}
+        <p class="spawn-error-msg alert alert-danger">Error: {{ error_message }}</p>
+      {% elif error_html_message %}
+        <p class="spawn-error-msg alert alert-danger">{{ error_html_message | safe }}</p>
+      {% endif %}
       <form enctype="multipart/form-data" method="post" action="{{ url }}">
         {{- spawner_options_form | safe -}}
         <br>
-        <input type="submit" value="Start Server" class="btn btn-jupyter btn-lg btn-block">
+        <input type="submit" value="Start Server" class="btn btn-jupyter btn-lg w-100">
       </form>
     </div>
   </div>

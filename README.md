@@ -67,6 +67,21 @@ into minikube by hand from a local archive:
 minikube image load elitpc_tpcreco-with_tf_latest.tar
 ```
 
+### Spawn page
+
+The spawn page template is `assets/spawn.html` (ConfigMap `jupyterhub-templates`). The image left of
+the selection menu is `assets/images/ZCiOF_logo_600.png` by default (cropped and scaled
+copy of `ZCiOF_logo.png`); choose another one with the
+`SPAWN_LOGO` variable of `deploy.sh` (PNG, JPEG or SVG under 1 MB, the ConfigMap size limit;
+`SPAWN_LOGO=` with an empty value shows no image). The image links to `SPAWN_LOGO_LINK`
+(default `https://hep.fuw.edu.pl`, opened in a new tab; empty: no link). To change only the
+image or the link:
+```bash
+kubectl create configmap jupyterhub-spawn-logo --from-file=<image file> --from-literal=link=<URL> \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart deploy/hub     # the image and the link are read at hub start
+```
+
 ### Spawn page profiles
 
 The images offered on the spawn page are defined one per file in `profiles/`:

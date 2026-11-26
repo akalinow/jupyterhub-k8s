@@ -47,6 +47,14 @@ bash ./scripts/oauth_secret.sh
 ## Add custom spawn page
 kube_create_or_update configmap jupyterhub-templates --from-file=assets/spawn.html
 
+## Image left of the selection menu on the spawn page (PNG, JPEG or SVG, under 1 MB: ConfigMap limit).
+## Override with SPAWN_LOGO=<file> ./deploy.sh; SPAWN_LOGO= (empty) shows no image.
+## The image is a link to SPAWN_LOGO_LINK; SPAWN_LOGO_LINK= (empty): no link.
+SPAWN_LOGO="${SPAWN_LOGO-assets/images/ZCiOF_logo_600.png}"
+SPAWN_LOGO_LINK="${SPAWN_LOGO_LINK-https://hep.fuw.edu.pl}"
+kube_create_or_update configmap jupyterhub-spawn-logo ${SPAWN_LOGO:+--from-file="$SPAWN_LOGO"} \
+  ${SPAWN_LOGO_LINK:+--from-literal=link="$SPAWN_LOGO_LINK"}
+
 ## Spawn page profiles (profiles/*.yaml, read by the hub at every spawn page) and their scripts
 ## (profiles/scripts/, mounted at /opt/profile-scripts in the notebook pods).
 ## After editing them, re-running these two lines is enough: no helm upgrade needed.
