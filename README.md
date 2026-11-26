@@ -82,6 +82,10 @@ kubectl create configmap jupyterhub-spawn-logo --from-file=<image file> --from-l
 kubectl rollout restart deploy/hub     # the image and the link are read at hub start
 ```
 
+The right column shows the server status, read at every page view (`hub.extraConfig`
+`07-spawn-stats.py` in `config.yaml`): running user servers, CPU load (5 min average) and memory
+of the machine.
+
 ### Spawn page profiles
 
 The images offered on the spawn page are defined one per file in `profiles/`:

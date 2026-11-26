@@ -142,6 +142,42 @@ hub:
                     spawn_vars["spawn_logo_link"] = f.read().strip()
             # update(): keeps template_vars of hub.config (announcement)
             c.JupyterHub.template_vars.update(spawn_vars)
+      07-spawn-stats.py: |
+        # Server status in the right column of the spawn page (assets/spawn.html), read at every
+        # page view: running user servers (hub database), CPU load and memory of the machine
+        # (/proc in a container shows the host's values).
+        import os
+        import time
+        from jupyterhub import orm
+
+        def spawn_stats(user):
+            stats = {"time": time.strftime("%H:%M UTC", time.gmtime())}
+            try:
+                stats["servers"] = (user.db.query(orm.Spawner)
+                                    .filter(orm.Spawner.server_id.isnot(None)).count())
+            except Exception:
+                pass
+            try:
+                cpus = os.cpu_count() or 1
+                load1, load5, load15 = os.getloadavg()
+                stats.update(cpus=cpus, load=round(load5, 1),
+                             cpu_percent=min(100, round(100 * load5 / cpus)))
+            except OSError:
+                pass
+            try:
+                mem = {}
+                with open("/proc/meminfo") as f:
+                    for line in f:
+                        key, value = line.split(":", 1)
+                        mem[key] = int(value.split()[0])  # kB
+                total, available = mem["MemTotal"], mem["MemAvailable"]
+                stats.update(mem_total=round(total / 2**20), mem_used=round((total - available) / 2**20),
+                             mem_percent=round(100 * (total - available) / total))
+            except (OSError, KeyError, ValueError):
+                pass
+            return stats
+
+        c.JupyterHub.template_vars.update({"spawn_stats": spawn_stats})
   config:
     Authenticator: {}
     GoogleOAuthenticator:

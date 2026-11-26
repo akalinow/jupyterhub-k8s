@@ -1,7 +1,21 @@
 {% extends "page.html" %}
 {#- Spawn page. The image left of the selection menu (SPAWN_LOGO in deploy.sh, served from
     /hub/static/custom/) links to SPAWN_LOGO_LINK; spawn_logo and spawn_logo_link are set by
-    hub.extraConfig 06-spawn-logo.py in config.yaml. Without an image the menu is centered. #}
+    hub.extraConfig 06-spawn-logo.py in config.yaml. With an image, the columns are image 25%,
+    menu 40%, server status 35% of the width; without an image the menu is centered. The server
+    status (spawn_stats) comes from hub.extraConfig 07-spawn-stats.py. #}
+
+{% block stylesheet %}
+  {{ super() }}
+  <style>
+    /* logo : menu : server status = 25% : 40% : 35% of the page width */
+    @media (min-width: 768px) {
+      .spawn-logo   { flex: 0 0 25%; max-width: 25%; }
+      .spawn-menu   { flex: 0 0 40%; max-width: 40%; }
+      .spawn-stats  { flex: 0 0 35%; max-width: 35%; }
+    }
+  </style>
+{% endblock %}
 
 {% block main %}
 <div class="container">
@@ -12,14 +26,14 @@
 
   <div class="row justify-content-center align-items-start">
     {% if spawn_logo %}
-    <div class="col-md-4 text-center mb-4">
+    <div class="col-12 spawn-logo text-center mb-4">
       {% if spawn_logo_link %}<a href="{{ spawn_logo_link }}" target="_blank" rel="noopener">{% endif %}
       <img src="{{ static_url(spawn_logo) }}" alt="{{ spawn_logo_alt | default('Logo') }}"
            class="img-fluid" style="max-height: 400px;">
       {% if spawn_logo_link %}</a>{% endif %}
     </div>
     {% endif %}
-    <div class="col-md-8">
+    <div class="{{ 'col-12 spawn-menu' if spawn_logo else 'col-md-8' }}">
       {% if error_message %}
         <p class="spawn-error-msg alert alert-danger">Error: {{ error_message }}</p>
       {% elif error_html_message %}
@@ -31,6 +45,32 @@
         <input type="submit" value="Start Server" class="btn btn-jupyter btn-lg w-100">
       </form>
     </div>
+    {% if spawn_logo %}
+    <div class="col-12 spawn-stats mb-4">
+      {% if spawn_stats %}
+      <div class="card ms-md-4">
+        <div class="card-header">Hub status <small class="text-muted">({{ spawn_stats.time }})</small></div>
+        <div class="card-body">
+          {% if spawn_stats.servers is defined %}
+          <p class="mb-3">Running servers: <strong>{{ spawn_stats.servers }}</strong></p>
+          {% endif %}
+          {% if spawn_stats.cpus is defined %}
+          <div class="mb-1">CPU: load {{ spawn_stats.load }} of {{ spawn_stats.cpus }} cores</div>
+          <div class="progress mb-3" role="progressbar" aria-label="CPU load" aria-valuenow="{{ spawn_stats.cpu_percent }}" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar" style="width: {{ spawn_stats.cpu_percent }}%">{{ spawn_stats.cpu_percent }}%</div>
+          </div>
+          {% endif %}
+          {% if spawn_stats.mem_total is defined %}
+          <div class="mb-1">Memory: {{ spawn_stats.mem_used }} of {{ spawn_stats.mem_total }} GB used</div>
+          <div class="progress" role="progressbar" aria-label="Memory used" aria-valuenow="{{ spawn_stats.mem_percent }}" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar" style="width: {{ spawn_stats.mem_percent }}%">{{ spawn_stats.mem_percent }}%</div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
