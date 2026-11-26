@@ -134,6 +134,12 @@ If the image is reloaded from an archive made before this change, add the proxy 
 Access the JupyterHub instance at https://localhost:32443 and log in with Google accounts listed in `users.json`.
 
 ## Restart after full stop (i.e bare metal reboot)
+Mount the CIFS data shares on the host first (`/scratch0/WarsawTPC/HIgS_2022`, `HIgS_2026`):
+the node sees only the mounts that exist under `/scratch0` when minikube starts.
 ```bash
 minikube start 
+```
+The node's DNS configuration is reset by the restart; set it again as `deploy.sh` does:
+```bash
+minikube ssh -- "printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\noptions timeout:2 attempts:2\n' | sudo tee /etc/resolv.conf >/dev/null"
 ```
