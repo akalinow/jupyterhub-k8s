@@ -3,6 +3,8 @@
 # so configurations written for other machines work unchanged. One "FROM TO" pair per line.
 /home/akalinow/scratch/ELITPC/data/HIgS_2026 /data/HIgS_2026
 /home/akalinow/scratch/ELITPC/data/HIgS_2022 /data/HIgS_2022
+/scratch_hdd/akalinow/ELITPC/data/HIgS_2026 /data/HIgS_2026
+/scratch_hdd/akalinow/ELITPC/data/HIgs_2022 /data/HIgS_2022
 /scratch/WarsawTPC/HIgS_2026 /data/HIgS_2026
 /scratch/WarsawTPC/HIgS_2022 /data/HIgS_2022
 /scratch0/WarsawTPC/HIgS_2026 /data/HIgS_2026

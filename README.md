@@ -141,6 +141,10 @@ server, so it is protected by the JupyterHub login, and every user has their own
   Paths of other machines in it are replaced by the pod paths listed in `tpcgui/path-map.txt`
   (e.g. `/home/akalinow/scratch/ELITPC/data/HIgS_2026` → `/data/HIgS_2026`); `/scratch_cmsse`
   paths work unchanged. The configuration actually used is `~/tpcgui/run-config.json`,
+* data sets of the Open dialog (`web.dataSetDirs`): the `*.json` files in
+  `/scratch0/WarsawTPC/config` and its subdirectories (e.g. `HIgS_2022_runs/`, `HIgS_2026_runs/`),
+  copied with the same path replacement to `~/tpcgui/datasets/` at every GUI start (symlinks such
+  as `webGUI.json` are skipped; a configuration that sets `web.dataSetDirs` itself is used as is),
 * per user: `~/tpcgui/output/` output ROOT files, `~/tpcgui/tpcgui.log` log.
 
 If the image is reloaded from an archive made before this change, add the proxy again:

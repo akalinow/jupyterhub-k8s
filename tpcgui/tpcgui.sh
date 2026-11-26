@@ -13,6 +13,10 @@
 #   /opt/tpcgui/tpcwebgui.json               built-in default (HIgS 2022)
 # Path prefixes of other machines are replaced by the pod paths (/opt/tpcgui/path-map.txt); the
 # configuration used is written to ~/tpcgui/run-config.json.
+# Data sets of the Open dialog (web.dataSetDirs, unless the configuration sets it): the *.json files
+# in /opt/tpcgui-config and its subdirectories (host /scratch0/WarsawTPC/config, e.g. HIgS_2022_runs/),
+# copied with the same path replacement to ~/tpcgui/datasets/ at every start (symlinks such as
+# webGUI.json, the start-up configuration, are skipped).
 # Output files: ~/tpcgui/output/TPCReco_<start time>_<input>.root, log: ~/tpcgui/tpcgui.log
 #
 # Exit button of the GUI, on a server started with "Start with: TPC GUI" (default URL /tpcgui/):
@@ -35,14 +39,46 @@ for CONFIG in "$USER_DIR/tpcwebgui.json" /opt/tpcgui-config/webGUI.json /opt/tpc
   [[ -f "$CONFIG" ]] && break
 done
 # exact-text prefix replacement (no regular expressions: paths contain dots)
-RUN_CONFIG="$USER_DIR/run-config.json"
-content=$(<"$CONFIG")
+FROM=() TO=()
 while read -r from to; do
   [[ -z "$from" || "$from" == \#* ]] && continue
-  content=${content//"$from"/"$to"}
+  FROM+=("$from") TO+=("$to")
 done < /opt/tpcgui/path-map.txt
-printf '%s\n' "$content" > "$RUN_CONFIG"
+map_paths() {  # map_paths IN OUT
+  local content i
+  content=$(<"$1")
+  for i in "${!FROM[@]}"; do content=${content//"${FROM[i]}"/"${TO[i]}"}; done
+  printf '%s\n' "$content" > "$2"
+}
+RUN_CONFIG="$USER_DIR/run-config.json"
+map_paths "$CONFIG" "$RUN_CONFIG"
 echo "$(date -u +%FT%TZ) tpcgui: configuration $CONFIG -> $RUN_CONFIG" >> "$USER_DIR/tpcgui.log"
+
+# data sets of the Open dialog
+DATASET_OPTION=()
+DATASET_SRC=/opt/tpcgui-config
+if ! grep -q '"dataSetDirs"' "$RUN_CONFIG" && [[ -d "$DATASET_SRC" ]]; then
+  DATASETS="$USER_DIR/datasets"
+  rm -rf "$DATASETS"
+  dirs=()
+  for src in "$DATASET_SRC" "$DATASET_SRC"/*/; do
+    src=${src%/}
+    [[ -d "$src" ]] || continue
+    dst="$DATASETS${src#"$DATASET_SRC"}"
+    n=0
+    for f in "$src"/*.json; do
+      [[ -f "$f" && ! -L "$f" ]] || continue
+      mkdir -p "$dst"
+      map_paths "$f" "$dst/${f##*/}"
+      n=$((n + 1))
+    done
+    (( n )) && dirs+=("$dst")
+  done
+  if (( ${#dirs[@]} )); then
+    DATASET_OPTION=(--web.dataSetDirs "$(IFS=,; echo "${dirs[*]}")")
+    echo "$(date -u +%FT%TZ) tpcgui: data sets ${DATASET_SRC}/ -> ${dirs[*]}" >> "$USER_DIR/tpcgui.log"
+  fi
+fi
 
 # allowedOptions.json of the installed version, in a private HOME: does not touch ~/.tpcreco
 # of the user's own TPCReco builds
@@ -59,7 +95,7 @@ LOG="$USER_DIR/tpcgui.log"
 LOG_START=$(stat -c %s "$LOG")
 status=0
 "$INSTALL/bin/tpcWebGUI" "$RUN_CONFIG" \
-  --web.port "$PORT" --web.bindAddress 127.0.0.1 \
+  --web.port "$PORT" --web.bindAddress 127.0.0.1 "${DATASET_OPTION[@]}" \
   --output.fileName "TPCReco_$(date -u +%Y%m%dT%H%M%SZ)" \
   >> "$LOG" 2>&1 || status=$?
 
