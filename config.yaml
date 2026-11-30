@@ -181,10 +181,14 @@ hub:
   config:
     Authenticator: {}
     GoogleOAuthenticator:
+      # Google organizations allowed to sign in, by the "hd" claim of the Google login (not by
+      # the e-mail address). "" stands for personal Google accounts (gmail.com), which have no
+      # "hd" claim. Only the users listed in the allowed-users secret (assets/users.json) get in.
       hosted_domain:
         - uw.edu.pl
         - student.uw.edu.pl
-      login_service: uw.edu.pl or student.uw.edu.pl
+        - ""
+      login_service: uw.edu.pl, student.uw.edu.pl or Gmail
       username_claim: email
     #######################################
     JupyterHub:
