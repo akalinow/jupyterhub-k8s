@@ -207,9 +207,9 @@ hub:
       mem_limit: 8G
       mem_guarantee: 1G
             
-      # Increase spawn timeout for slow initialization (LCG setup, etc.)
+      # Time for the server to answer after its pod started (slow initialization: LCG setup, etc.).
+      # The pod start time limit is singleuser.startTimeout below.
       http_timeout: 120
-      start_timeout: 120
       
       # User-selectable image profiles: one file per profile in profiles/*.yaml, loaded by
       # hub.extraConfig 04-profiles.py from the ConfigMap jupyterhub-profiles (see README.md)
@@ -223,20 +223,27 @@ singleuser:
   cmd: 
     - jupyterhub-singleuser
   initContainers:
+    # The home directory of the starting user (the same subPath as the notebook's /home/jovyan)
+    # belongs to the notebook user 1000:100: a new home is created by the kubelet as root.
+    # Only files not owned by 1000 are changed (fast for large homes).
     - name: fix-home-ownership
       image: busybox
       imagePullPolicy: IfNotPresent
       securityContext:
         runAsUser: 0
+      env:
+        - name: JUPYTERHUB_USER
+          value: "{username}"
       command:
         - sh
         - -c
         - |
-          mkdir -p /mnt/scratch
-          chown -R 1000:100 /mnt/scratch/*uw-edu-pl* || true
+          # no curly braces in this script: KubeSpawner expands them as user name templates
+          find /home/jovyan -xdev \( ! -user 1000 -o ! -group 100 \) -print0 | xargs -0 -r chown -h 1000:100 || true
       volumeMounts:
         - name: scratch-local
-          mountPath: /mnt/scratch
+          mountPath: /home/jovyan
+          subPathExpr: $(JUPYTERHUB_USER)
   cpu:
     limit: 2
     guarantee: 0.5
