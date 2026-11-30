@@ -7,6 +7,7 @@ repositories:
   - sft.cern.ch
   - grid.cern.ch
   - ilc.desy.de
+  - sw.hsf.org
   - nova.opensciencegrid.org
   - dune.opensciencegrid.org
   - larsoft.opensciencegrid.org

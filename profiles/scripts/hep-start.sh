@@ -65,6 +65,7 @@ export PS1='[\t] \[\e[91m\]hepuser\[\e[0m\] '
 # environment setup functions
 lcg() { source /cvmfs/sft.cern.ch/lcg/views/${LCG_VERSION}/${LCG_ARCH}/setup.sh; unset PYTHONHOME;}
 ilc() { source /cvmfs/ilc.desy.de/initILCSOFT.sh v01-10; }
+key4hep() { source /cvmfs/sw.hsf.org/key4hep/setup.sh "\$@"; }
 dune() { echo "DUNE software environment is not available in this image."; }
 sk() { echo "SK software environment is not available in this image."; }
 
@@ -82,12 +83,15 @@ echo -e "     ▜█████████████████████
 echo -e "      ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘\e[0m"
 echo ""
 
-if [ -f /cvmfs/sft.cern.ch/lcg/views/${LCG_VERSION}/${LCG_ARCH}/setup.sh ]; then           
-  echo -e "\e[94mAvailable environment setup functions:\e[0m"
-  echo -e "\e[94m  lcg  - \e[0m cvmfs setup of the LCG software environment (ROOT, Pythia, G4, etc.)\e[0m"
-  echo -e "\e[94m  ilc  - \e[0m cvmfs setup of the ILC software environment\e[0m"
-  echo -e "\e[94m  Usage: \e[0m just type the function name to activate the environment\e[0m"
-fi
+echo -e "\e[94mAvailable environment setup functions:\e[0m"
+[ -f /cvmfs/sft.cern.ch/lcg/views/${LCG_VERSION}/${LCG_ARCH}/setup.sh ] && \
+  echo -e "\e[94m  lcg     - \e[0m cvmfs setup of the LCG software environment (ROOT, Pythia, G4, etc.)"
+[ -f /cvmfs/ilc.desy.de/initILCSOFT.sh ] && \
+  echo -e "\e[94m  ilc     - \e[0m cvmfs setup of the ILC software environment"
+[ -f /cvmfs/sw.hsf.org/key4hep/setup.sh ] && \
+  echo -e "\e[94m  key4hep - \e[0m cvmfs setup of the Key4hep software stack (FCC, CEPC, CLIC, ILC), latest release;\n             key4hep -r <release>: a given release, key4hep --list-releases: the releases"
+echo -e "\e[94m  Usage: \e[0m type the function name to activate the environment; use one per shell"
+echo ""
 
 alias rm='rm -i'
 alias ls='ls --color=auto'   

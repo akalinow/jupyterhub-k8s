@@ -1,0 +1,24 @@
+# Configuration of the repositories whose domains have no configuration in the cvmfs image
+# (/etc/cvmfs/domain.d: cern.ch, egi.eu, opensciencegrid.org only). Patched into the ConfigMap
+# sciencebox-cvmfs-cfgmap-config-d (/etc/cvmfs/config.d in the cvmfs pod) by deploy.sh after the
+# helm upgrade, which resets it. The repositories must also be listed in cvmfs/config.yaml.
+data:
+  ilc.desy.de.conf: |
+    CVMFS_SERVER_URL='http://grid-cvmfs-one.desy.de:8000/cvmfs/@fqrn@;http://cvmfs-stratum-one.cern.ch:8000/cvmfs/@fqrn@;http://cvmfs-egi.gridpp.rl.ac.uk:8000/cvmfs/@fqrn@'
+    CVMFS_PUBLIC_KEY='/etc/cvmfs/config.d/ilc.desy.de.pub'
+
+  ilc.desy.de.pub: |
+    -----BEGIN PUBLIC KEY-----
+    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3pgrEIimdCPWG9cuhQ0d
+    ZWfYxvHRz5hL4HvQlmvikLIlHxs2EApnGyAWdaHAeQ4IiY+JXQnGsS8e5Gr2cZRb
+    Y6Ya19GrjMY1wv8fc+uU9kXp7TbHpl3mSQxERG4+wqosN3+IUaPHdnWGP11idOQB
+    I0HsJ7PTRk9quFjx1ppkVITZN07+OdGBIzLK6SyDjy49IfL6DVZUH/Oc99IiXg6E
+    NDN2UecnnjDEmcvQh2UjGSQ+0NHe36ttQKEnK58GvcSj2reUEaVKLRvPcrzT9o7c
+    ugxcbkBGB3VfqSgfun8urekGEHx+vTNwu8rufBkAbQYdYCPBD3AGqSg+Kgi7i/gX
+    cwIDAQAB
+    -----END PUBLIC KEY-----
+
+  # Key4hep (HEP Software Foundation): signed with the CERN keys (cern-it4)
+  sw.hsf.org.conf: |
+    CVMFS_SERVER_URL='http://cvmfs-stratum-one.cern.ch:8000/cvmfs/@fqrn@;http://cvmfs-egi.gridpp.rl.ac.uk:8000/cvmfs/@fqrn@;http://cvmfs-s1fnal.opensciencegrid.org:8000/cvmfs/@fqrn@;http://cvmfs-s1bnl.opensciencegrid.org:8000/cvmfs/@fqrn@'
+    CVMFS_KEYS_DIR=/etc/cvmfs/keys/cern.ch

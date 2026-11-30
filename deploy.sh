@@ -108,8 +108,9 @@ kubectl rollout status daemonset/sciencebox-cvmfs --timeout=300s
 printf "\033[1;36mWaiting for sciencebox-cvmfs pod initialization...\033[0m\n"
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/instance=sciencebox,app.kubernetes.io/name=cvmfs --timeout=300s
 
-# Add DESY ILC repository configuration
-kubectl patch configmap sciencebox-cvmfs-cfgmap-config-d --patch-file cvmfs/ilc.desy.de.yaml
+# Configuration of the repositories outside the cern.ch, egi.eu and opensciencegrid.org domains
+# (ilc.desy.de, sw.hsf.org); the helm upgrade resets the ConfigMap
+kubectl patch configmap sciencebox-cvmfs-cfgmap-config-d --patch-file cvmfs/config.d.yaml
 
 # Prefetch some cvmfs directories
 kubectl apply -f cvmfs/test-pod.yaml
