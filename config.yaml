@@ -67,6 +67,12 @@ hub:
         secretKeyRef:
           name: allowed-users
           key: admin
+    NAMED_SERVER_USERS:
+      valueFrom:
+        secretKeyRef:
+          name: allowed-users
+          key: named-server-users
+          optional: true
   extraConfig:
       01-google-oauth.py: |
         import os
@@ -178,6 +184,31 @@ hub:
             return stats
 
         c.JupyterHub.template_vars.update({"spawn_stats": spawn_stats})
+      08-named-servers.py: |
+        # Named servers (more servers per user, "Add New Server" on the home page) only for the
+        # users in the "namedServerUsers" list of assets/users.json (secret allowed-users, key
+        # named-server-users; read at hub start). Named servers are never stopped by the idle
+        # culler; the default server of every user is culled after cull.timeout as before.
+        import json
+        import os
+        from tornado import web
+
+        named_server_users = {u.lower() for u in json.loads(os.environ.get("NAMED_SERVER_USERS") or "[]")}
+        NAMED_SERVER_LIMIT = 2
+
+        c.JupyterHub.allow_named_servers = True
+        c.JupyterHub.named_server_limit_per_user = NAMED_SERVER_LIMIT
+
+        def named_server_check(spawner):
+            if spawner.name and spawner.user.name.lower() not in named_server_users:
+                raise web.HTTPError(403, "Named servers are not enabled for your account; use the default server.")
+
+        c.KubeSpawner.pre_spawn_hook = named_server_check
+
+        # idle culler (z2jh service jupyterhub-idle-culler, defined before extraConfig): skip named servers
+        for service in c.JupyterHub.services:
+            if service.get("name") == "jupyterhub-idle-culler":
+                service["command"].append("--cull-named-servers=false")
   config:
     Authenticator: {}
     GoogleOAuthenticator:
@@ -193,7 +224,7 @@ hub:
     #######################################
     JupyterHub:
         authenticator_class: google
-        allow_named_servers: false
+        # allow_named_servers: hub.extraConfig 08-named-servers.py
         shutdown_on_logout: false
         template_paths: 
           - "/usr/local/share/jupyterhub/custom_templates/"
@@ -202,9 +233,9 @@ hub:
 
     KubeSpawner:
       # Pod resource limits and guarantees
-      cpu_limit: 2
+      cpu_limit: 4
       cpu_guarantee: 0.5
-      mem_limit: 8G
+      mem_limit: 16G
       mem_guarantee: 1G
             
       # Time for the server to answer after its pod started (slow initialization: LCG setup, etc.).
@@ -246,10 +277,10 @@ singleuser:
           mountPath: /home/jovyan
           subPathExpr: $(JUPYTERHUB_USER)
   cpu:
-    limit: 2
+    limit: 4
     guarantee: 0.5
   memory:
-    limit: 8G
+    limit: 16G
     guarantee: 1G
   storage:
     type: none

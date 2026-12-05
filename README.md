@@ -86,6 +86,17 @@ The right column shows the server status, read at every page view (`hub.extraCon
 `07-spawn-stats.py` in `config.yaml`): running user servers, CPU load (5 min average) and memory
 of the machine.
 
+### Named servers
+
+Users listed in the optional `namedServerUsers` key of `assets/users.json` (same format as `users`)
+may run up to 2 named servers besides the default one ("Add New Server" on the hub home page).
+Named servers are never stopped by the idle culler; default servers are culled after
+`cull.timeout` (1 h) as before (`hub.extraConfig` `08-named-servers.py`). After changing the list:
+```bash
+./scripts/users_secret.sh assets/users.json
+kubectl rollout restart deploy/hub
+```
+
 ### Spawn page profiles
 
 The images offered on the spawn page are defined one per file in `profiles/`:

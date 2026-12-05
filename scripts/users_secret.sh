@@ -12,6 +12,8 @@ fi
 
 ADMIN_USER="$(python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); print(data.get("admin", ""))' "$USERS_FILE")"
 USERS_JSON="$(python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); print(json.dumps(data.get("users", [])))' "$USERS_FILE")"
+# optional: users allowed to run named servers (not idle-culled), see hub.extraConfig 08-named-servers.py
+NAMED_JSON="$(python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); print(json.dumps(data.get("namedServerUsers", [])))' "$USERS_FILE")"
 
 if [[ -z "$ADMIN_USER" ]]; then
   echo "Admin user not found in $USERS_FILE" >&2
@@ -25,5 +27,6 @@ printf '%s' "$USERS_JSON" > "$USERS_TMP"
 kubectl create secret generic allowed-users \
 	--from-file=users="$USERS_TMP" \
 	--from-literal=admin="$ADMIN_USER" \
+	--from-literal=named-server-users="$NAMED_JSON" \
 	--dry-run=client -o yaml | kubectl apply -f -
 
