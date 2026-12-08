@@ -300,8 +300,8 @@
   function legend() {
     var el = document.getElementById("na61-event-legend");
     if (!el) return;
-    var items = [["━", C.beam, "beam"], ["━", "rgb(" + C.pos + ")", "positive track"],
-                 ["━", "rgb(" + C.neg + ")", "negative track"], ["▪", C.label, "TPC clusters"],
+    var items = [["━", C.beam, "beam"], ["━", "rgb(" + C.pos + ")", "positive track (+)"],
+                 ["━", "rgb(" + C.neg + ")", "negative track (\u2212)"], ["▪", C.label, "TPC clusters"],
                  ["┄", C.spect, "neutral spectators"], ["■", C.tofHit, "ToF hit"],
                  ["■", "rgb(" + C.psdDep + ")", "PSD energy"],
                  ["⊙", C.label, "B field"]];

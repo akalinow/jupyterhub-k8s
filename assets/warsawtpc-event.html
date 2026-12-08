@@ -2,7 +2,7 @@
     jupyterhub-templates). Active-target TPC for photonuclear reactions in a gamma beam:
     top view of the active volume at true scale (33.2 cm along the beam x 20 cm, 19.6 cm drift),
     with the three readout strip directions U, V, W at 60 deg (1.5 mm pitch), and the three
-    strip-vs-drift-time projections U, V, W that fill up in drift-time order, in the ROOT parula
+    projections UZ, VZ, WZ (drift time horizontal, strips vertical) that fill up in drift-time order, in the ROOT parula
     colour scale. Simulated, illustrative events in CO2 at 130 mbar (16O: 250 mbar): 16O(gamma,alpha)12C
     (long alpha, short 12C, back to back), 12C(gamma,3alpha) through 8Be + alpha and 12C(gamma,3alpha)
     direct breakup, with Bragg peaks at the track ends. Follows the light/dark theme of the hub;
@@ -175,7 +175,15 @@
       c.strokeStyle = C.panelLine; c.lineWidth = dpr; c.strokeRect(x, P.y, P.w, P.h);
       c.fillStyle = C.label; c.textAlign = "left"; c.textBaseline = "bottom";
       c.font = "600 " + fontPx(0.024) + "px system-ui, sans-serif";
-      c.fillText(d.name + " strips × time", x, P.y - 2 * dpr);
+      c.fillText(d.name + "Z", x, P.y - 2 * dpr);
+      // axes: drift time horizontal (time 0, the readout plane, on the left), strips vertical
+      // (strip number growing upwards)
+      c.font = fontPx(0.02) + "px system-ui, sans-serif";
+      c.textAlign = "right"; c.textBaseline = "top";
+      c.fillText("TIME \u2192", x + P.w, P.y + P.h + 2 * dpr);
+      c.save(); c.translate(x - 2 * dpr, P.y + P.h - 2 * dpr); c.rotate(-Math.PI / 2);
+      c.textAlign = "left"; c.textBaseline = "bottom"; c.fillText(d.name + " strip \u2192", 0, 0);
+      c.restore();
     });
   }
 
@@ -186,7 +194,7 @@
       var g = new Float32Array(pw * ph), i, j;
       ev.tracks.forEach(function (t) {
         t.pts.forEach(function (p) {
-          var u = Math.floor((d.f(p.x, p.y) - d.min) / (d.max - d.min) * pw), r = Math.floor(p.z / Z_L * ph);
+          var u = Math.floor(p.z / Z_L * pw), r = ph - 1 - Math.floor((d.f(p.x, p.y) - d.min) / (d.max - d.min) * ph);
           if (u >= 0 && u < pw && r >= 0 && r < ph) g[r * pw + u] += p.q;
         });
       });
@@ -256,9 +264,9 @@
       // projections, revealed in drift-time order
       var df = Math.max(0, Math.min(1, (t - T_BEAM - T_TRACK) / T_DRIFT));
       if (df > 0) {
-        var rows = Math.round(P.h * df);
+        var cols = Math.min(Math.round(P.w * df), ev.pw);
         ev.panels.forEach(function (l, i) {
-          if (rows > 0) ctx.drawImage(l, 0, 0, l.width, Math.min(l.height, rows), panelX(i), P.y, l.width, Math.min(l.height, rows));
+          if (cols > 0) ctx.drawImage(l, 0, 0, cols, l.height, panelX(i), P.y, cols, l.height);
         });
       }
       // caption
@@ -297,7 +305,7 @@
     K = cw * 0.9 / (X_L + 1.6); TX = cw * 0.05 + 1.2 * K; TY = 30 * dpr;
     P.gap = cw * 0.03; P.w = (X_L * K - 2 * P.gap) / 3; P.h = P.w * Z_L / (X_L * 0.95);
     P.y = SY(0) + 40 * dpr;
-    var ch = P.y + P.h + 44 * dpr;
+    var ch = P.y + P.h + 58 * dpr;
     canvas.width = cw; canvas.height = Math.round(ch);
     canvas.style.height = Math.round(ch / dpr) + "px";
     drawStatic();

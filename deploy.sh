@@ -44,12 +44,13 @@ bash ./scripts/oauth_secret.sh
 ## Add allowed users secret
 ./scripts/users_secret.sh assets/users.json
 
-## Custom spawn page and login page (animated CMS, Super-Kamiokande, DUNE, AMBER, NA61/SHINE and
-## WarsawTPC events)
+## Custom spawn page and login page (animated CMS, Super-Kamiokande, DUNE, AMBER, NA61/SHINE,
+## WarsawTPC, LUXE and DMStack events)
 kube_create_or_update configmap jupyterhub-templates --from-file=assets/spawn.html \
   --from-file=assets/login.html --from-file=assets/cms-event.html --from-file=assets/sk-event.html \
   --from-file=assets/dune-event.html --from-file=assets/amber-event.html --from-file=assets/na61-event.html \
-  --from-file=assets/warsawtpc-event.html
+  --from-file=assets/warsawtpc-event.html --from-file=assets/luxe-event.html \
+  --from-file=assets/dmstack-event.html
 
 ## Logos left of the announcement banner on the spawn page (PNG, JPEG or SVG; all files under
 ## 1 MB together: ConfigMap limit): the institute logo INSTITUTE_LOGO (stored as institute-logo.<ext>)

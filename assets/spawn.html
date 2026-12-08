@@ -4,7 +4,8 @@
     left of the announcement banner; set by hub.extraConfig 06-spawn-logo.py in config.yaml, files
     served from /hub/static/custom/; an invisible copy of the logos right of the banner keeps the
     banner centered. Below: an animated event display of a random experiment (CMS, Super-K, DUNE,
-    AMBER, NA61/SHINE or WarsawTPC; *-event.html) 45%,
+    AMBER, NA61/SHINE, WarsawTPC, LUXE or DMStack;
+    *-event.html) 45%,
     selection menu 35%, server status (spawn_stats, hub.extraConfig 07-spawn-stats.py) 20% of the
     width. #}
 
@@ -62,7 +63,8 @@
     <div class="col-12 spawn-logo mb-4">
       {#- a random experiment at every page view #}
       {% include ["cms-event.html", "sk-event.html", "dune-event.html", "amber-event.html",
-                  "na61-event.html", "warsawtpc-event.html"] | random %}
+                  "na61-event.html", "warsawtpc-event.html", "luxe-event.html",
+                  "dmstack-event.html"] | random %}
     </div>
     <div class="col-12 spawn-menu">
       {% if error_message %}

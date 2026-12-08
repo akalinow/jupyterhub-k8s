@@ -1,0 +1,350 @@
+{#- Animated LUXE (Laser Und XFEL Experiment, DESY) event display, electron-laser mode (included by
+    assets/login.html; ConfigMap jupyterhub-templates). Top view, approximate layout, transverse
+    scale x2: the 16.5 GeV European XFEL electron bunch and the 800 nm laser photons (wavy gamma
+    line, as in WarsawTPC; crossing angle 17.2 deg) meet at the interaction point; a dipole (about 1 T) bends positrons to one side
+    (4-layer pixel tracker, ECAL-P calorimeter) and electrons to the other (scintillation screen,
+    Cherenkov detector); photons go straight on to the photon detection system about 10 m
+    downstream (shown after a break of the beam line). Simulated, illustrative trident events
+    e- + n laser photons -> e- e+ e-, with the flood of Compton photons and electrons, at three
+    laser intensities. Follows the light/dark theme of the hub; still pictures (a new one every
+    4 s) for prefers-reduced-motion. #}
+<figure class="luxe-event mx-auto" style="width: 100%; max-width: 560px;">
+  <canvas id="luxe-event-canvas" style="width: 100%; display: block;" role="img"
+          aria-label="Animation of simulated trident events in the LUXE experiment at DESY, top view"></canvas>
+  <figcaption class="text-muted mt-2" id="luxe-event-legend" style="font-size: 0.75rem; line-height: 1.5;"></figcaption>
+</figure>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("luxe-event-canvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var TWO_PI = 2 * Math.PI;
+
+  // ---- geometry: z along the beam from the IP, x horizontal (bending plane), metres ----
+  var Z_MIN = -1.6, Z_MAX = 6.3, EXAG = 2, X_MAX = 0.75;
+  var E_BEAM = 16.5, CROSS = 17.2 * Math.PI / 180;
+  var MAG = {z0: 1.0, z1: 2.0, half: 0.32, B: 1.0};
+  var TRACKER = [3.70, 3.80, 3.90, 4.00], TRK_X = [0.07, 0.62];
+  var ECALP = {z0: 4.15, z1: 4.45, x0: 0.07, x1: 0.62, cell: 0.05};
+  var SCREEN = {z: 3.9, x0: -0.62, x1: -0.07};
+  var CHER = {z0: 4.1, z1: 4.35, x0: -0.62, x1: -0.07, cell: 0.05};
+  var BREAK = [4.8, 5.3], GAMMA = [{z0: 5.45, z1: 5.55, label: "spectrometer"}, {z0: 5.7, z1: 5.8, label: "profiler"},
+                                   {z0: 5.95, z1: 6.25, label: "BSC"}];
+  var SPEED = 4.2, HOLD = 1.6, FADE = 0.35;
+
+  var PALETTES = {
+    light: {
+      beamline: "#b9c2cc", magnet: "#c7d0de", yoke: "#9eabbf", field: "#eef2f8", tracker: "#7aa386",
+      ecal: "#f3e9dc", ecalLine: "#ddc9ac", screen: "#c9d8ea", cher: "#ece6f6", cherLine: "#b7a6dc",
+      gdet: "#e2e5e9", gdetLine: "#b9c0c8", label: "#55606b", text: "#2c3640", ip: "#2c3640",
+      pos: "200,60,40", neg: "37,99,235", photon: "#e09b00", laser: "#c026d3", hit: "#1f2a36",
+      ecalDep: "220,70,45", glow: "37,99,235", cherHit: "#8455c9"},
+    dark: {
+      beamline: "#3c454f", magnet: "#2c3644", yoke: "#46536a", field: "#1b222c", tracker: "#5f9a70",
+      ecal: "#262019", ecalLine: "#453828", screen: "#1e2a3a", cher: "#2a2438", cherLine: "#5c4d86",
+      gdet: "#2b3036", gdetLine: "#46505a", label: "#9aa5b0", text: "#dce3ea", ip: "#dce3ea",
+      pos: "255,120,90", neg: "110,168,255", photon: "#ffc233", laser: "#e879f9", hit: "#e3ebf3",
+      ecalDep: "255,110,80", glow: "110,168,255", cherHit: "#a77ef0"}
+  };
+  function isDark() {
+    var t = document.documentElement.getAttribute("data-bs-theme");
+    if (t) return t === "dark";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  var C = isDark() ? PALETTES.dark : PALETTES.light;
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function gauss() {
+    var u = 1 - Math.random(), v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(TWO_PI * v);
+  }
+
+  // charged particle from the IP: straight, bent in the dipole (q = +1 positron, -1 electron)
+  function track(q, E, slope) {
+    var pts = [[0, 0]], z = 0, x = 0, s = slope, dz = 0.02;
+    while (z < 4.6) {
+      if (z >= MAG.z0 && z < MAG.z1) s += 0.3 * q * MAG.B * dz / E;
+      z += dz; x += s * dz;
+      if (z >= MAG.z0 && z < MAG.z1 && Math.abs(x) > MAG.half) break;
+      if (Math.abs(x) > X_MAX) break;
+      pts.push([z, x]);
+    }
+    return pts;
+  }
+  function xAt(pts, z) {
+    for (var i = 1; i < pts.length; i++) if (pts[i][0] >= z) {
+      var a = pts[i - 1], b = pts[i];
+      return a[1] + (b[1] - a[1]) * (z - a[0]) / (b[0] - a[0]);
+    }
+    return null;
+  }
+
+  var EVENTS = [
+    ["lower laser intensity", 1, 1],
+    ["medium laser intensity", 3, 5],
+    ["higher laser intensity", 9, 16]];
+  var order = [], pos = 0;
+  function nextEvent() {
+    if (pos >= order.length) { order = [0, 1, 2]; pos = 0; }
+    var def = EVENTS[order[pos++]];
+    var ev = {name: def[0], pos: [], ele: [], compton: [], ecal: {}, cher: {}, hits: [], screen: []};
+    var n = Math.round(rnd(def[1], def[2]));
+    for (var i = 0; i < n; i++) {                          // trident pairs: e+ and the extra e-
+      var Ep = rnd(2, 12), p = track(1, Ep, 0.0015 * gauss());
+      ev.pos.push({E: Ep, pts: p});
+      ev.ele.push({E: rnd(2, 12), pts: track(-1, rnd(2, 12), 0.0015 * gauss())});
+      TRACKER.forEach(function (z) {
+        var x = xAt(p, z); if (x !== null && x > TRK_X[0] && x < TRK_X[1]) ev.hits.push([z, x]);
+      });
+      var xe = xAt(p, ECALP.z0);
+      if (xe !== null && xe > ECALP.x0 && xe < ECALP.x1) {
+        var c = Math.floor(xe / ECALP.cell); ev.ecal[c] = (ev.ecal[c] || 0) + Ep;
+      }
+    }
+    for (i = 0; i < 40; i++) {                             // Compton-scattered electrons (a few drawn)
+      var Ec = rnd(4, E_BEAM * 0.95), t = track(-1, Ec, 0.001 * gauss());
+      ev.compton.push(t);
+      var xs = xAt(t, SCREEN.z); if (xs !== null && xs < SCREEN.x1 && xs > SCREEN.x0) ev.screen.push(xs);
+      var xc = xAt(t, CHER.z0);
+      if (xc !== null && xc < CHER.x1 && xc > CHER.x0) { var k = Math.floor(xc / CHER.cell); ev.cher[k] = (ev.cher[k] || 0) + 1; }
+    }
+    ev.beam = track(-1, E_BEAM, 0);                        // the spent primary beam
+    return ev;
+  }
+
+  // ---- drawing ----
+  var W = 0, dpr = 1, KZ = 1, KX = 1, X0 = 0, CY = 0, staticLayer = null;
+  function SX(z) { return X0 + (z - Z_MIN) * KZ; }
+  function SY(x) { return CY - x * KX; }
+  function fontPx(scale, min) { return Math.max(min || 9, Math.round(W * scale)) * dpr; }
+  function rect(c, z0, z1, x0, x1) { c.beginPath(); c.rect(SX(z0), SY(x1), SX(z1) - SX(z0), SY(x0) - SY(x1)); }
+
+  function drawStatic() {
+    staticLayer = document.createElement("canvas");
+    staticLayer.width = canvas.width; staticLayer.height = canvas.height;
+    var c = staticLayer.getContext("2d");
+    c.lineWidth = Math.max(0.6, 0.8 * dpr);
+    // beam line, with a break before the photon detectors
+    c.strokeStyle = C.beamline; c.setLineDash([4 * dpr, 4 * dpr]);
+    c.beginPath(); c.moveTo(SX(Z_MIN), SY(0)); c.lineTo(SX(BREAK[0]), SY(0));
+    c.moveTo(SX(BREAK[1]), SY(0)); c.lineTo(SX(Z_MAX), SY(0)); c.stroke(); c.setLineDash([]);
+    c.strokeStyle = C.label; c.lineWidth = 1.2 * dpr;
+    [BREAK[0] + 0.12, BREAK[1] - 0.12].forEach(function (z) {
+      c.beginPath(); c.moveTo(SX(z) - 4 * dpr, SY(0) + 7 * dpr); c.lineTo(SX(z) + 4 * dpr, SY(0) - 7 * dpr); c.stroke();
+    });
+    // dipole
+    rect(c, MAG.z0, MAG.z1, -MAG.half, MAG.half); c.fillStyle = C.field; c.fill();
+    c.fillStyle = C.yoke;
+    rect(c, MAG.z0, MAG.z1, MAG.half, MAG.half + 0.12); c.fill();
+    rect(c, MAG.z0, MAG.z1, -MAG.half - 0.12, -MAG.half); c.fill();
+    var r = Math.max(2.5 * dpr, 0.03 * KZ);
+    [[0.3, 0.17], [0.7, 0.17], [0.3, -0.17], [0.7, -0.17]].forEach(function (p) {
+      var cz = MAG.z0 + p[0] * (MAG.z1 - MAG.z0);
+      c.strokeStyle = C.yoke; c.beginPath(); c.arc(SX(cz), SY(p[1]), r, 0, TWO_PI); c.stroke();
+      c.beginPath(); c.arc(SX(cz), SY(p[1]), r * 0.3, 0, TWO_PI); c.fill();
+    });
+    // positron side: tracker and ECAL-P
+    c.strokeStyle = C.tracker; c.lineWidth = Math.max(1.2, 1.6 * dpr);
+    TRACKER.forEach(function (z) { c.beginPath(); c.moveTo(SX(z), SY(TRK_X[0])); c.lineTo(SX(z), SY(TRK_X[1])); c.stroke(); });
+    c.lineWidth = Math.max(0.6, 0.8 * dpr);
+    rect(c, ECALP.z0, ECALP.z1, ECALP.x0, ECALP.x1); c.fillStyle = C.ecal; c.fill(); c.strokeStyle = C.ecalLine; c.stroke();
+    // electron side: scintillation screen and Cherenkov detector
+    c.strokeStyle = C.screen; c.lineWidth = Math.max(2, 3 * dpr);
+    c.beginPath(); c.moveTo(SX(SCREEN.z), SY(SCREEN.x0)); c.lineTo(SX(SCREEN.z), SY(SCREEN.x1)); c.stroke();
+    c.lineWidth = Math.max(0.6, 0.8 * dpr);
+    for (var k = Math.floor(CHER.x0 / CHER.cell); k < Math.ceil(CHER.x1 / CHER.cell); k++) {
+      rect(c, CHER.z0, CHER.z1, Math.max(k * CHER.cell, CHER.x0) + 0.006, Math.min((k + 1) * CHER.cell, CHER.x1) - 0.006);
+      c.fillStyle = C.cher; c.fill(); c.strokeStyle = C.cherLine; c.stroke();
+    }
+    // photon detection system
+    GAMMA.forEach(function (g) {
+      rect(c, g.z0, g.z1, -0.18, 0.18); c.fillStyle = C.gdet; c.fill(); c.strokeStyle = C.gdetLine; c.stroke();
+    });
+    // labels
+    c.fillStyle = C.label; c.textAlign = "center";
+    c.font = "600 " + fontPx(0.017) + "px system-ui, sans-serif";
+    c.textBaseline = "bottom";
+    c.fillText("dipole ≈ 1 T", SX((MAG.z0 + MAG.z1) / 2), SY(MAG.half + 0.12) - 3 * dpr);
+    c.fillText("e⁺ tracker", SX((TRACKER[0] + TRACKER[3]) / 2), SY(TRK_X[1]) - 3 * dpr);
+    c.fillText("ECAL-P", SX((ECALP.z0 + ECALP.z1) / 2) + 14 * dpr, SY(ECALP.x1) - 3 * dpr - fontPx(0.02));
+    c.fillText("γ detectors", SX((GAMMA[0].z0 + GAMMA[2].z1) / 2), SY(0.18) - 3 * dpr);
+    c.fillText("≈ 10 m", SX((BREAK[0] + BREAK[1]) / 2), SY(0) - 9 * dpr);
+    c.textBaseline = "top";
+    c.fillText("screen + Cherenkov", SX((SCREEN.z + CHER.z1) / 2), SY(CHER.x0) + 3 * dpr);
+    c.fillText("IP", SX(0), SY(-0.06) + 2 * dpr);
+    // scale
+    var y0 = canvas.height - 8 * dpr, x1 = SX(Z_MAX), x0 = x1 - KZ;
+    c.strokeStyle = C.label; c.lineWidth = 1.5 * dpr;
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y0); c.stroke();
+    c.textAlign = "right"; c.textBaseline = "bottom"; c.font = fontPx(0.016) + "px system-ui, sans-serif";
+    c.fillText("1 m · transverse ×" + EXAG + " · approximate layout", x1, y0 - 3 * dpr);
+  }
+
+  function drawPath(pts, zNow) {
+    ctx.beginPath(); ctx.moveTo(SX(pts[0][0]), SY(pts[0][1]));
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i];
+      if (b[0] <= zNow) { ctx.lineTo(SX(b[0]), SY(b[1])); continue; }
+      if (a[0] < zNow) ctx.lineTo(SX(zNow), SY(a[1] + (b[1] - a[1]) * (zNow - a[0]) / (b[0] - a[0])));
+      break;
+    }
+    ctx.stroke();
+  }
+
+  function draw(ev, zNow, alpha) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+    if (ev) {
+      ctx.globalAlpha = alpha; ctx.lineCap = "round";
+      var lw = Math.max(1, W / 500) * dpr;
+      // incoming bunch (until it reaches the IP)
+      if (zNow < 0.15) {
+        var zb = Math.min(0, zNow);
+        ctx.fillStyle = "rgb(" + C.neg + ")";
+        ctx.beginPath(); ctx.ellipse(SX(zb), SY(0), 7 * dpr, 2.5 * dpr, 0, 0, TWO_PI); ctx.fill();
+        ctx.strokeStyle = "rgba(" + C.neg + ",0.6)"; ctx.lineWidth = 1.2 * lw;
+        ctx.beginPath(); ctx.moveTo(SX(Z_MIN), SY(0)); ctx.lineTo(SX(zb), SY(0)); ctx.stroke();
+      }
+      // laser photons, drawn as in WarsawTPC: a wavy gamma line from downstream at the crossing
+      // angle, growing until it reaches the IP together with the bunch, then kept
+      var LS = 0.8, d = Math.max(0, -zNow);
+      if (d < LS) {
+        var ax = SX(LS * Math.cos(CROSS)), ay = SY(LS * Math.sin(CROSS));
+        var bx = SX(d * Math.cos(CROSS)), by = SY(d * Math.sin(CROSS));
+        var len = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / (len || 1), uy = (by - ay) / (len || 1);
+        ctx.strokeStyle = C.photon; ctx.lineWidth = 1.6 * lw; ctx.beginPath();
+        for (var s = 0; s <= len; s += dpr) {
+          var wv = Math.sin(s / (3 * dpr)) * 2.5 * dpr;
+          var X = ax + ux * s - uy * wv, Y = ay + uy * s + ux * wv;
+          if (s === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = C.photon; ctx.font = "italic " + fontPx(0.035, 11) + "px serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText("\u03b3", ax, ay - 4 * dpr);
+      }
+      if (zNow > 0) {
+        // flash at the IP
+        if (zNow < 0.8) {
+          var g = 1 - zNow / 0.8;
+          ctx.fillStyle = "rgba(255,210,80," + (0.8 * g).toFixed(2) + ")";
+          ctx.beginPath(); ctx.arc(SX(0), SY(0), (6 + 14 * (1 - g)) * dpr, 0, TWO_PI); ctx.fill();
+        }
+        // Compton photons: a narrow, intense bundle along the axis (through the break)
+        ctx.strokeStyle = C.photon; ctx.lineWidth = 3 * lw; ctx.globalAlpha = alpha * 0.75;
+        ctx.setLineDash([6 * dpr, 4 * dpr]);
+        var zg = Math.min(zNow, BREAK[0]);
+        ctx.beginPath(); ctx.moveTo(SX(0), SY(0)); ctx.lineTo(SX(zg), SY(0)); ctx.stroke();
+        if (zNow > BREAK[1]) { ctx.beginPath(); ctx.moveTo(SX(BREAK[1]), SY(0)); ctx.lineTo(SX(Math.min(zNow, GAMMA[2].z1)), SY(0)); ctx.stroke(); }
+        ctx.setLineDash([]); ctx.globalAlpha = alpha;
+        if (zNow > GAMMA[0].z0) {
+          GAMMA.forEach(function (gd) {
+            if (zNow < gd.z0) return;
+            rect(ctx, gd.z0, gd.z1, -0.05, 0.05); ctx.fillStyle = C.photon; ctx.fill();
+          });
+        }
+        // Compton electrons (faint) and the spent beam
+        ctx.strokeStyle = "rgba(" + C.neg + ",0.22)"; ctx.lineWidth = lw;
+        ev.compton.forEach(function (t) { drawPath(t, zNow); });
+        ctx.strokeStyle = "rgba(" + C.neg + ",0.6)"; ctx.lineWidth = 1.6 * lw; drawPath(ev.beam, zNow);
+        // screen glow and Cherenkov channels
+        if (zNow > SCREEN.z) {
+          ev.screen.forEach(function (x) {
+            ctx.fillStyle = "rgba(" + C.glow + ",0.35)";
+            ctx.beginPath(); ctx.arc(SX(SCREEN.z), SY(x), 3.5 * dpr, 0, TWO_PI); ctx.fill();
+          });
+        }
+        if (zNow > CHER.z0) {
+          ctx.fillStyle = C.cherHit;
+          Object.keys(ev.cher).forEach(function (k) {
+            rect(ctx, CHER.z0, CHER.z1, Math.max(k * CHER.cell, CHER.x0) + 0.006, Math.min((+k + 1) * CHER.cell, CHER.x1) - 0.006);
+            ctx.globalAlpha = alpha * Math.min(1, 0.35 + 0.15 * ev.cher[k]); ctx.fill();
+          });
+          ctx.globalAlpha = alpha;
+        }
+        // trident pairs: e+ (red) and the extra e- (blue)
+        ctx.lineWidth = 2.2 * lw;
+        ev.ele.forEach(function (t) { ctx.strokeStyle = "rgb(" + C.neg + ")"; drawPath(t.pts, zNow); });
+        ev.pos.forEach(function (t) { ctx.strokeStyle = "rgb(" + C.pos + ")"; drawPath(t.pts, zNow); });
+        // tracker hits and ECAL-P energy
+        ctx.fillStyle = C.hit;
+        ev.hits.forEach(function (h) {
+          if (h[0] > zNow) return;
+          ctx.beginPath(); ctx.arc(SX(h[0]), SY(h[1]), 1.8 * lw, 0, TWO_PI); ctx.fill();
+        });
+        if (zNow > ECALP.z0) {
+          Object.keys(ev.ecal).forEach(function (k) {
+            var E = ev.ecal[k], f = Math.min(1, 0.3 + E / 14);
+            rect(ctx, ECALP.z0, ECALP.z1, k * ECALP.cell + 0.004, (+k + 1) * ECALP.cell - 0.004);
+            ctx.fillStyle = "rgba(" + C.ecalDep + "," + f.toFixed(2) + ")"; ctx.fill();
+          });
+        }
+      }
+      // caption
+      ctx.globalAlpha = Math.min(1, alpha * 1.5);
+      ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+      var xl = 6 * dpr, yl = canvas.height - 6 * dpr;
+      ctx.fillStyle = C.label; ctx.font = fontPx(0.018) + "px system-ui, sans-serif";
+      ctx.fillText(ev.name + " · " + ev.pos.length + " e⁺ · simulated event · top view", xl, yl);
+      ctx.fillStyle = C.text; ctx.font = "600 " + fontPx(0.024, 10) + "px system-ui, sans-serif";
+      ctx.fillText("Trident: e⁻ + nωʟ → e⁻ e⁺ e⁻", xl, yl - fontPx(0.022));
+    }
+    // experiment name (same size, 16 px, in all the displays)
+    var NAME_PX = 16;
+    ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = C.text; ctx.font = "700 " + NAME_PX * dpr + "px system-ui, sans-serif";
+    ctx.fillText("LUXE", 6 * dpr, 5 * dpr);
+  }
+
+  function legend() {
+    var el = document.getElementById("luxe-event-legend");
+    if (!el) return;
+    var items = [["━", "rgb(" + C.neg + ")", "electron (−)"], ["━", "rgb(" + C.pos + ")", "positron (+)"],
+                 ["┄", C.photon, "Compton photons"], ["∿", C.photon, "laser photons (\u03b3)"],
+                 ["●", C.hit, "tracker hit"], ["■", "rgb(" + C.ecalDep + ")", "ECAL-P energy"],
+                 ["■", C.cherHit, "Cherenkov channel"], ["⊙", C.label, "B field"]];
+    el.innerHTML = items.map(function (it) {
+      return '<span class="text-nowrap me-3"><span style="color:' + it[1] + '">' + it[0] + "</span> " + it[2] + "</span>";
+    }).join(" ");
+  }
+
+  function resize() {
+    var w = Math.round(canvas.clientWidth);
+    if (!w) return false;
+    dpr = window.devicePixelRatio || 1; W = w;
+    var h = Math.round(w * 0.52);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.height = h + "px";
+    KZ = canvas.width * 0.96 / (Z_MAX - Z_MIN); KX = KZ * EXAG;
+    X0 = canvas.width * 0.02; CY = canvas.height * 0.47;
+    drawStatic();
+    return true;
+  }
+  function setTheme() { C = isDark() ? PALETTES.dark : PALETTES.light; legend(); resize(); }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var ev = null, t0 = 0;
+  resize(); legend();
+  window.addEventListener("resize", function () { if (resize() && reduceMotion && ev) draw(ev, Z_MAX, 1); });
+  if (window.MutationObserver) {
+    new MutationObserver(function () { setTheme(); if (reduceMotion && ev) draw(ev, Z_MAX, 1); })
+      .observe(document.documentElement, {attributes: true, attributeFilter: ["data-bs-theme"]});
+  }
+  if (reduceMotion) {
+    var still = function () { if (!W && !resize()) return; ev = nextEvent(); draw(ev, Z_MAX, 1); };
+    still(); setInterval(still, 4000);
+    return;
+  }
+  function frame(now) {
+    if (!W && !resize()) { window.requestAnimationFrame(frame); return; }
+    if (!ev) { ev = nextEvent(); t0 = now; }
+    var t = (now - t0) / 1000, grow = (Z_MAX - Z_MIN) / SPEED;
+    if (t > grow + HOLD + FADE) { ev = nextEvent(); t0 = now; t = 0; }
+    var alpha = t > grow + HOLD ? Math.max(0, 1 - (t - grow - HOLD) / FADE) : 1;
+    draw(ev, Z_MIN + t * SPEED, alpha);
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+})();
+</script>

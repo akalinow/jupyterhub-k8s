@@ -4,7 +4,8 @@
     DUNE event displays side by side (assets/cms-event.html, assets/sk-event.html,
     assets/dune-event.html; wrapping on narrow screens) and under them the AMBER and NA61/SHINE displays side by side
     (assets/amber-event.html, assets/na61-event.html; one above the other on narrow screens), and
-    under them the WarsawTPC display (assets/warsawtpc-event.html).
+    under them the WarsawTPC and LUXE displays side by side (assets/warsawtpc-event.html,
+    assets/luxe-event.html), and the DMStack display (assets/dmstack-event.html) at the bottom.
     All files: ConfigMap jupyterhub-templates (deploy.sh). #}
 {% block login_container %}
   <div class="text-center" style="margin-top: 20px;">
@@ -21,5 +22,9 @@
     <div style="flex: 1 1 420px; max-width: 560px; min-width: 0;">{% include "amber-event.html" %}</div>
     <div style="flex: 1 1 420px; max-width: 560px; min-width: 0;">{% include "na61-event.html" %}</div>
   </div>
-  <div class="mt-4 mx-auto" style="max-width: 560px;">{% include "warsawtpc-event.html" %}</div>
+  <div class="d-flex flex-wrap justify-content-center align-items-start mt-4" style="gap: 2rem;">
+    <div style="flex: 1 1 420px; max-width: 560px; min-width: 0;">{% include "warsawtpc-event.html" %}</div>
+    <div style="flex: 1 1 420px; max-width: 560px; min-width: 0;">{% include "luxe-event.html" %}</div>
+  </div>
+  <div class="mt-4 mx-auto" style="max-width: 360px;">{% include "dmstack-event.html" %}</div>
 {% endblock login_container %}

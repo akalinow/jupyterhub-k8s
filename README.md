@@ -76,7 +76,7 @@ Faculty of Physics logo `assets/images/FUW_symbol.png` (`INSTITUTE_LOGO` in `dep
 `assets/images/ZCiOF_logo_600.png` (cropped and scaled copy of `ZCiOF_logo.png`; `SPAWN_LOGO`, link
 `SPAWN_LOGO_LINK`, default `https://hep.fuw.edu.pl`). PNG, JPEG or SVG, under 1 MB together (the
 ConfigMap size limit); an empty value (`SPAWN_LOGO=`) leaves a logo or link out. Below the banner:
-the animated event display of a random experiment (one of the six `assets/*-event.html`, chosen at
+the animated event display of a random experiment (one of the eight `assets/*-event.html`, chosen at
 every page view), the selection menu and the server status.
 To change only the logos or the links:
 ```bash
@@ -134,15 +134,31 @@ along the beam, so hundreds of tracks animate smoothly.
 Under them is the WarsawTPC display (`assets/warsawtpc-event.html`, formerly ELITPC): active-target
 TPC for photonuclear reactions in a γ beam. Top view of the active volume at true scale
 (33.2 cm × 20 cm, 19.6 cm drift) with the U, V, W strip directions at 60° (1.5 mm pitch), and
-the three strip × drift-time projections, filled in drift-time order in the ROOT parula palette.
+the three projections UZ, VZ, WZ (drift time horizontal, strips vertical), filled in drift-time order in the ROOT parula palette.
 Events in CO₂: ¹⁶O(γ,α)¹²C at 250 mbar (long α, short ¹²C, back to back), ¹²C(γ,3α) through
 ⁸Be + α and direct breakup at 130 mbar, with Bragg peaks at the track ends.
+
+Next to it is the LUXE display (`assets/luxe-event.html`, DESY, electron-laser mode): top view,
+approximate layout, transverse scale ×2. The 16.5 GeV European XFEL bunch and the laser pulse
+(crossing angle 17.2°) meet at the interaction point; a dipole (≈ 1 T) bends positrons to the
+4-layer pixel tracker and ECAL-P, electrons to the scintillation screen and the Cherenkov
+detector; photons go on to the photon detectors about 10 m downstream. Trident events
+e⁻ + nω_L → e⁻ e⁺ e⁻ with the flood of Compton photons and electrons, at three laser intensities.
+
+At the bottom is the DMStack display (`assets/dmstack-event.html`; STACK, Search plaTform for
+Astroparticles at PlanCK scale), a simplified, schematic version of the
+`STACK_dark_matter_event_v13.gif` animation: oblique view of the six detector layers L0–L5 at
+0.00, 0.39, 1.04, 1.43, 2.08 and 2.47 m, strips measuring X and Y alternately. A slow heavy dark
+matter candidate (heavy gravitino, M ~ M_P, β ≈ 10⁻³, v ≈ 300 km/s) crosses the stack; the
+fired strips light up, the hits are marked, and counters show the hits and the time of flight
+(8.2 µs over 2.47 m).
 
 The files are in the ConfigMap `jupyterhub-templates`; after changing them:
 ```bash
 kubectl create configmap jupyterhub-templates --from-file=assets/spawn.html --from-file=assets/login.html \
   --from-file=assets/cms-event.html --from-file=assets/sk-event.html --from-file=assets/dune-event.html \
   --from-file=assets/amber-event.html --from-file=assets/na61-event.html --from-file=assets/warsawtpc-event.html \
+  --from-file=assets/luxe-event.html --from-file=assets/dmstack-event.html \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl rollout restart deploy/hub     # the hub caches the templates it has loaded
 ```
