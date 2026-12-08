@@ -69,22 +69,83 @@ minikube image load elitpc_tpcreco-with_tf_latest.tar
 
 ### Spawn page
 
-The spawn page template is `assets/spawn.html` (ConfigMap `jupyterhub-templates`). The image left of
-the selection menu is `assets/images/ZCiOF_logo_600.png` by default (cropped and scaled
-copy of `ZCiOF_logo.png`); choose another one with the
-`SPAWN_LOGO` variable of `deploy.sh` (PNG, JPEG or SVG under 1 MB, the ConfigMap size limit;
-`SPAWN_LOGO=` with an empty value shows no image). The image links to `SPAWN_LOGO_LINK`
-(default `https://hep.fuw.edu.pl`, opened in a new tab; empty: no link). To change only the
-image or the link:
+The spawn page template is `assets/spawn.html` (ConfigMap `jupyterhub-templates`). Left of the
+announcement banner are two logos on a white plate, each a link opened in a new tab: the
+Faculty of Physics logo `assets/images/FUW_symbol.png` (`INSTITUTE_LOGO` in `deploy.sh`, link
+`INSTITUTE_LOGO_LINK`, default `https://www.fuw.edu.pl`) and the group logo
+`assets/images/ZCiOF_logo_600.png` (cropped and scaled copy of `ZCiOF_logo.png`; `SPAWN_LOGO`, link
+`SPAWN_LOGO_LINK`, default `https://hep.fuw.edu.pl`). PNG, JPEG or SVG, under 1 MB together (the
+ConfigMap size limit); an empty value (`SPAWN_LOGO=`) leaves a logo or link out. Below the banner:
+the animated event display of a random experiment (one of the six `assets/*-event.html`, chosen at
+every page view), the selection menu and the server status.
+To change only the logos or the links:
 ```bash
-kubectl create configmap jupyterhub-spawn-logo --from-file=<image file> --from-literal=link=<URL> \
+kubectl create configmap jupyterhub-spawn-logo --from-file=<group logo> --from-literal=link=<URL> \
+  --from-file=institute-logo.png=<institute logo> --from-literal=institute-link=<URL> \
   --dry-run=client -o yaml | kubectl apply -f -
-kubectl rollout restart deploy/hub     # the image and the link are read at hub start
+kubectl rollout restart deploy/hub     # the logos and the links are read at hub start
 ```
 
 The right column shows the server status, read at every page view (`hub.extraConfig`
 `07-spawn-stats.py` in `config.yaml`): running user servers, CPU load (5 min average) and memory
 of the machine.
+
+### Login page
+
+The login page (`assets/login.html`, extending the stock JupyterHub `login.html`) shows the title,
+the sign-in button and an animated CMS event display (`assets/cms-event.html`, also on the spawn
+page): a transverse view of the detector at true scale with a new simulated, illustrative event
+every ~2.5 s (Z → μμ/ee, W → eν/μν, H → γγ, H → 4μ, dijet, tt̄), drawn on a canvas with inline
+JavaScript, no external files. It follows the hub's light/dark theme and shows still pictures
+(a new one every 4 s) for `prefers-reduced-motion`.
+
+Next to it (below it on narrow screens) is the Super-Kamiokande display (`assets/sk-event.html`):
+the inner detector (33.8 m × 36.2 m) cut through along a vertical plane and seen in perspective
+(back half of the wall, floor and ceiling with PMTs). A neutrino comes from above or below and
+the Cherenkov light (42°) of the outgoing particles is traced to the cylinder, so the rings have
+their true projected shape: ν_μ CC (muon: sharp ring, filled as the muon slows down), ν_e CC
+(electron shower: fuzzy ring), NC π⁰ (two fuzzy rings from photon conversions). Hit PMTs are
+coloured by charge.
+
+Third in that row is the DUNE display (`assets/dune-event.html`), in the style of the
+ProtoDUNE-SP event pictures: collection-plane view, wires along the beam against drift time,
+charge as a heat map on deep blue, with the true chamber proportions of ProtoDUNE-SP (the DUNE
+prototype at CERN: 3 anode planes, 6.9 m, by 3.6 m drift). Simulated test-beam events: π⁺ and
+proton hadronic interactions (Bragg peaks, secondary interactions, π → μ → e decays, π⁰ showers
+detached from the vertex, neutron blips), e⁺ electromagnetic shower, π⁺ charge exchange; cosmic
+muons with δ-rays and ³⁹Ar blips in every event. The image is revealed in drift-time order.
+
+Under them is the AMBER display (`assets/amber-event.html`, CERN SPS M2 beam line): top view of
+the two-stage spectrometer at approximate COMPASS/AMBER positions (target/TPC, SM1 1.0 T·m,
+RICH-1, ECAL1, HCAL1, MF1, MW1, SM2 4.4 T·m, ECAL2, HCAL2, MF2, MW2, tracking stations), transverse
+scale ×3.5. Events: μp elastic scattering with the recoil proton in the TPC (proton radius),
+Drell–Yan μ⁺μ⁻, antiproton production p + He → p̄ X, Primakoff π⁻γ. Tracks bend in the dipoles,
+stop in the magnet yokes, calorimeters and muon filters; RICH-1 Cherenkov light, ECAL/HCAL
+deposits and muon wall hits as in the CMS display.
+
+Next to it (below it on narrow screens) is the NA61/SHINE display (`assets/na61-event.html`,
+CERN SPS H2 beam line): top view at true scale, approximate positions (target with the Vertex
+Detector, VTX-1 1.5 T and VTX-2 1.1 T with VTPC-1/2, GTPC and FTPCs on the beam line, MTPC-L/R,
+ToF walls, PSD). Events: central and peripheral Pb+Pb at 150A GeV/c, Ar+Sc (system-size scan),
+p + C at 31 GeV/c (T2K neutrino flux); charged tracks coloured by charge with TPC clusters,
+ToF hits, neutral spectators and their energy in the PSD. Each event is drawn once and revealed
+along the beam, so hundreds of tracks animate smoothly.
+
+Under them is the WarsawTPC display (`assets/warsawtpc-event.html`, formerly ELITPC): active-target
+TPC for photonuclear reactions in a γ beam. Top view of the active volume at true scale
+(33.2 cm × 20 cm, 19.6 cm drift) with the U, V, W strip directions at 60° (1.5 mm pitch), and
+the three strip × drift-time projections, filled in drift-time order in the ROOT parula palette.
+Events in CO₂: ¹⁶O(γ,α)¹²C at 250 mbar (long α, short ¹²C, back to back), ¹²C(γ,3α) through
+⁸Be + α and direct breakup at 130 mbar, with Bragg peaks at the track ends.
+
+The files are in the ConfigMap `jupyterhub-templates`; after changing them:
+```bash
+kubectl create configmap jupyterhub-templates --from-file=assets/spawn.html --from-file=assets/login.html \
+  --from-file=assets/cms-event.html --from-file=assets/sk-event.html --from-file=assets/dune-event.html \
+  --from-file=assets/amber-event.html --from-file=assets/na61-event.html --from-file=assets/warsawtpc-event.html \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart deploy/hub     # the hub caches the templates it has loaded
+```
 
 ### Named servers
 

@@ -1,0 +1,25 @@
+{% extends "templates/login.html" %}
+{#- Login (landing) page: the stock JupyterHub login page ("templates/" = the built-in templates)
+    with a title above the sign-in button and, below it, the animated CMS, Super-Kamiokande and
+    DUNE event displays side by side (assets/cms-event.html, assets/sk-event.html,
+    assets/dune-event.html; wrapping on narrow screens) and under them the AMBER and NA61/SHINE displays side by side
+    (assets/amber-event.html, assets/na61-event.html; one above the other on narrow screens), and
+    under them the WarsawTPC display (assets/warsawtpc-event.html).
+    All files: ConfigMap jupyterhub-templates (deploy.sh). #}
+{% block login_container %}
+  <div class="text-center" style="margin-top: 20px;">
+    <h2>FUW ZCiOF Workspace</h2>
+    <p class="text-muted">JupyterHub of the Faculty of Physics, University of Warsaw</p>
+  </div>
+  {{ super() }}
+  <div class="d-flex flex-wrap justify-content-center align-items-start mt-4" style="gap: 2rem;">
+    <div style="flex: 1 1 280px; max-width: 320px;">{% include "cms-event.html" %}</div>
+    <div style="flex: 1 1 280px; max-width: 320px;">{% include "sk-event.html" %}</div>
+    <div style="flex: 1 1 320px; max-width: 400px;">{% include "dune-event.html" %}</div>
+  </div>
+  <div class="d-flex flex-wrap justify-content-center align-items-start mt-4" style="gap: 2rem;">
+    <div style="flex: 1 1 420px; max-width: 560px; min-width: 0;">{% include "amber-event.html" %}</div>
+    <div style="flex: 1 1 420px; max-width: 560px; min-width: 0;">{% include "na61-event.html" %}</div>
+  </div>
+  <div class="mt-4 mx-auto" style="max-width: 560px;">{% include "warsawtpc-event.html" %}</div>
+{% endblock login_container %}

@@ -1,0 +1,461 @@
+{#- Animated CMS event display (included by assets/login.html; ConfigMap jupyterhub-templates).
+    Transverse view (cut across the beam) at true scale: tracker, ECAL, HCAL, solenoid coil (3.8 T)
+    and the dodecagonal iron return yoke with four muon stations. Every ~2.5 s a new simulated,
+    illustrative event is drawn: helices in the solenoid field (bending reversed in the iron),
+    tracker hits, ECAL/HCAL deposits, muon chambers with hits (red square where the muon crossed),
+    missing transverse energy. Plain canvas, no external
+    files; follows the light/dark theme of the hub; still pictures (a new one every 4 s) for prefers-reduced-motion. #}
+<figure class="cms-event mx-auto" style="width: 100%; max-width: 320px;">
+  <canvas id="cms-event-canvas" style="width: 100%; display: block;" role="img"
+          aria-label="Animation of simulated proton-proton collisions in the CMS detector, transverse view"></canvas>
+  <figcaption class="text-muted mt-2" id="cms-event-legend" style="font-size: 0.75rem; line-height: 1.5;"></figcaption>
+</figure>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("cms-event-canvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var PI = Math.PI, TWO_PI = 2 * PI, FACE = PI / 6;   // 12 yoke faces, centred at k*30 deg
+
+  // ---- geometry (metres, approximate CMS barrel) ----
+  var TRACKER = 1.16;
+  var TRACKER_LAYERS = [0.044, 0.073, 0.102, 0.16, 0.255, 0.339, 0.418, 0.498,
+                        0.608, 0.692, 0.780, 0.868, 0.965, 1.080];
+  var ECAL = [1.29, 1.75], HCAL = [1.81, 2.88], COIL = [2.95, 3.80];
+  var YOKE = [  // [inner apothem, outer apothem, kind]: mb = muon station, fe = iron
+    [3.95, 4.30, "mb"], [4.38, 4.98, "fe"], [5.05, 5.40, "mb"], [5.48, 6.05, "fe"],
+    [6.12, 6.47, "mb"], [6.55, 6.95, "fe"], [7.02, 7.38, "mb"]];
+  var HALF_VIEW = 7.75;      // half width of the view
+  var NBINS = 72;            // calorimeter display bins in phi (5 deg)
+  var SPEED = 9.0;           // display speed of particles, m/s
+  var HOLD = 1.5, FADE = 0.35;   // seconds an event stays complete, fade-out
+
+  // ---- colours ----
+  var PALETTES = {
+    light: {
+      tracker: "#f1f6f1", trackerLine: "#d3e2d5", ecal: "#f7efe4", ecalLine: "#eadbc6",
+      hcal: "#f5ece0", hcalLine: "#e6d5bd", coil: "#d4d9df", iron: "#e2e5e9", ironLine: "#cfd4da",
+      mb: "#ece6f6", mbLine: "#b7a6dc", mbHit: "#8455c9", label: "#55606b", text: "#2c3640",
+      soft: "#6a7988", hit: "#1f2a36", muon: "#d2352b", electron: "#1b9a4a", photon: "#e09b00",
+      ecalDep: "220,70,45", hcalDep: "45,105,210", met: "#c2187a"},
+    dark: {
+      tracker: "#18221c", trackerLine: "#2b3d30", ecal: "#2a241c", ecalLine: "#3d3427",
+      hcal: "#262019", hcalLine: "#3a3024", coil: "#3a4048", iron: "#2b3036", ironLine: "#3c434b",
+      mb: "#2a2438", mbLine: "#5c4d86", mbHit: "#a77ef0", label: "#9aa5b0", text: "#dce3ea",
+      soft: "#8a98a6", hit: "#e3ebf3", muon: "#ff5a4d", electron: "#3fd17a", photon: "#ffc233",
+      ecalDep: "255,110,80", hcalDep: "90,150,255", met: "#ff5cb5"}
+  };
+  function isDark() {
+    var t = document.documentElement.getAttribute("data-bs-theme");
+    if (t) return t === "dark";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  var C = isDark() ? PALETTES.dark : PALETTES.light;
+
+  // ---- helpers ----
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function gauss() {
+    var u = 1 - Math.random(), v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(TWO_PI * v);
+  }
+  function sign() { return Math.random() < 0.5 ? -1 : 1; }
+  function wrap(phi) { phi %= TWO_PI; return phi < 0 ? phi + TWO_PI : phi; }
+  // yoke face index and distance along its normal (the "polygon radius")
+  function face(x, y) {
+    var k = ((Math.round(Math.atan2(y, x) / FACE) % 12) + 12) % 12;
+    return {k: k, a: x * Math.cos(k * FACE) + y * Math.sin(k * FACE)};
+  }
+  function yokeLayer(a) {
+    for (var i = 0; i < YOKE.length; i++) if (a >= YOKE[i][0] && a <= YOKE[i][1]) return i;
+    return -1;
+  }
+  function field(x, y, r) {      // Bz in tesla: solenoid inside, reversed return field in the iron
+    if (r < COIL[0]) return 3.8;
+    var li = yokeLayer(face(x, y).a);
+    return li >= 0 && YOKE[li][2] === "fe" ? -1.8 : 0;
+  }
+
+  // ---- particles ----
+  // type: mu, e, h (charged hadron), g (photon), n (neutral hadron)
+  function propagate(p) {
+    var ds = 0.01, x = 0, y = 0, s = 0, phi = p.phi, prevR = 0, lastStore = 0, seen = {};
+    var pts = [[0, 0, 0]], hits = [], chambers = [], reached = false;
+    var rStop = p.type === "mu" ? Infinity : (p.type === "n" ? HCAL[0] : ECAL[0]);
+    var sMax = p.type === "mu" ? 25 : 4;
+    if (p.q) sMax = Math.min(sMax, 1.25 * PI * p.pt / (0.3 * 3.8));   // loopers: about one turn
+    while (s < sMax) {
+      var r = Math.sqrt(x * x + y * y);
+      if (p.q) phi -= p.q * 0.3 * field(x, y, r) * ds / p.pt;
+      x += ds * Math.cos(phi); y += ds * Math.sin(phi); s += ds;
+      var r2 = Math.sqrt(x * x + y * y);
+      if (p.q && r2 <= TRACKER + 0.01) {
+        for (var i = 0; i < TRACKER_LAYERS.length; i++) {
+          var L = TRACKER_LAYERS[i];
+          if ((prevR - L) * (r2 - L) < 0 || r2 === L) hits.push([x, y, s]);
+        }
+      }
+      if (p.type === "mu") {
+        var f = face(x, y), li = yokeLayer(f.a), ch = seen[li * 12 + f.k];
+        if (li >= 0 && YOKE[li][2] === "mb") {
+          if (!ch) {      // entry into a chamber; the hit is drawn midway to the exit point
+            ch = seen[li * 12 + f.k] = {li: li, k: f.k, s: s, x0: x, y0: y};
+            chambers.push(ch);
+          }
+          ch.x1 = x; ch.y1 = y; ch.s1 = s;
+        }
+        if (f.a > YOKE[YOKE.length - 1][1] + 0.1) break;
+      }
+      if (r2 >= rStop) { reached = true; break; }
+      if (s - lastStore >= 0.03) { pts.push([x, y, s]); lastStore = s; }
+      prevR = r2;
+    }
+    pts.push([x, y, s]);
+    p.pts = pts; p.hits = hits; p.chambers = chambers; p.sEnd = s;
+    p.reached = reached; p.phiEnd = Math.atan2(y, x);
+    return p;
+  }
+
+  function newEvent(name) {
+    return {name: name, parts: [], ecal: [], hcal: [], met: null};
+  }
+  function deposit(bins, phi, E, s, spread) {
+    var b = Math.floor(wrap(phi) / TWO_PI * NBINS) % NBINS;
+    var share = [[b, 1 - spread], [(b + 1) % NBINS, spread / 2], [(b + NBINS - 1) % NBINS, spread / 2]];
+    share.forEach(function (sh) {
+      var e = E * sh[1];
+      if (e <= 0) return;
+      var d = bins[sh[0]] || (bins[sh[0]] = {E: 0, s: Infinity});
+      d.E += e; d.s = Math.min(d.s, s);
+    });
+  }
+  function add(ev, type, q, pt, phi) {
+    var p = propagate({type: type, q: q, pt: pt, phi: wrap(phi)});
+    var E = pt * rnd(1.0, 1.4);
+    if (p.reached) {
+      if (type === "e" || type === "g") deposit(ev.ecal, p.phiEnd, E, p.sEnd, 0.15);
+      else if (type === "h") {
+        deposit(ev.ecal, p.phiEnd, 0.25 * E, p.sEnd, 0.3);
+        deposit(ev.hcal, p.phiEnd, 0.75 * E, p.sEnd + 0.5, 0.35);
+      } else if (type === "n") deposit(ev.hcal, p.phiEnd, E, p.sEnd, 0.35);
+    }
+    ev.parts.push(p);
+    return p;
+  }
+  function softActivity(ev, n) {
+    n = Math.round(n * 0.6);
+    for (var i = 0; i < n; i++) {
+      var pt = 0.3 - 0.9 * Math.log(1 - Math.random() * 0.98);
+      add(ev, "h", sign(), pt, rnd(0, TWO_PI));
+    }
+    for (var j = 0; j < n / 5; j++) add(ev, "g", 0, rnd(0.8, 4), rnd(0, TWO_PI));
+  }
+  function jet(ev, phi, pt) {
+    var n = Math.round(rnd(6, 13)), w = [], sum = 0, i;
+    for (i = 0; i < n + 3; i++) { w.push(-Math.log(1 - Math.random())); sum += w[i]; }
+    for (i = 0; i < n + 3; i++) {
+      var ptI = Math.max(0.6, pt * w[i] / sum);
+      var dphi = gauss() * Math.min(0.25, 0.06 + 1.5 / ptI) * 0.6;
+      if (i < n) add(ev, "h", sign(), ptI, phi + dphi);
+      else if (i < n + 2) add(ev, "g", 0, ptI, phi + dphi);
+      else add(ev, "n", 0, ptI, phi + dphi);
+    }
+  }
+  function met(ev, phi, pt) { ev.met = {phi: wrap(phi), pt: pt}; }
+
+  var EVENTS = [
+    ["Z → μ⁺μ⁻", function (ev) {
+      var phi = rnd(0, TWO_PI), pt = rnd(35, 48);
+      add(ev, "mu", 1, pt, phi); add(ev, "mu", -1, pt * rnd(0.85, 1.1), phi + PI + 0.15 * gauss());
+      softActivity(ev, 22);
+    }],
+    ["H → γγ", function (ev) {
+      var phi = rnd(0, TWO_PI);
+      add(ev, "g", 0, rnd(55, 70), phi).hard = true;
+      add(ev, "g", 0, rnd(40, 60), phi + PI + 0.3 * gauss()).hard = true;
+      softActivity(ev, 28);
+    }],
+    ["H → ZZ* → 4μ", function (ev) {
+      var phi = rnd(0, TWO_PI);
+      add(ev, "mu", 1, rnd(30, 45), phi); add(ev, "mu", -1, rnd(20, 35), phi + rnd(2.4, 3.6));
+      add(ev, "mu", 1, rnd(12, 22), phi + rnd(1.0, 1.8)); add(ev, "mu", -1, rnd(7, 15), phi - rnd(1.0, 1.8));
+      softActivity(ev, 25);
+    }],
+    ["Z → e⁺e⁻", function (ev) {
+      var phi = rnd(0, TWO_PI), pt = rnd(35, 48);
+      add(ev, "e", 1, pt, phi); add(ev, "e", -1, pt * rnd(0.85, 1.1), phi + PI + 0.15 * gauss());
+      softActivity(ev, 22);
+    }],
+    ["W → eν", function (ev) {
+      var phi = rnd(0, TWO_PI);
+      add(ev, "e", sign(), rnd(32, 45), phi); met(ev, phi + PI + 0.3 * gauss(), rnd(30, 45));
+      softActivity(ev, 20);
+    }],
+    ["W → μν", function (ev) {
+      var phi = rnd(0, TWO_PI);
+      add(ev, "mu", sign(), rnd(32, 45), phi); met(ev, phi + PI + 0.3 * gauss(), rnd(30, 45));
+      softActivity(ev, 20);
+    }],
+    ["dijet", function (ev) {
+      var phi = rnd(0, TWO_PI), pt = rnd(150, 400);
+      jet(ev, phi, pt); jet(ev, phi + PI + 0.12 * gauss(), pt * rnd(0.75, 1.0));
+      if (Math.random() < 0.5) jet(ev, rnd(0, TWO_PI), rnd(30, 70));
+      softActivity(ev, 25);
+    }],
+    ["t̅t → μν + jets", function (ev) {
+      var phi = rnd(0, TWO_PI);
+      add(ev, "mu", sign(), rnd(30, 70), phi); met(ev, phi + rnd(1.5, 4.5), rnd(30, 80));
+      for (var i = 0; i < 4; i++) jet(ev, phi + 0.7 + i * rnd(1.0, 1.5), rnd(35, 110));
+      softActivity(ev, 30);
+    }]
+  ];
+  var order = [], orderPos = 0;
+  function nextEvent() {
+    if (orderPos >= order.length) {      // shuffled cycle, no immediate repeat of a type
+      var last = order[order.length - 1];
+      order = EVENTS.map(function (e, i) { return i; });
+      for (var i = order.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t;
+      }
+      if (order[0] === last) { order.push(order.shift()); }
+      orderPos = 0;
+    }
+    var def = EVENTS[order[orderPos++]];
+    var ev = newEvent(def[0]);
+    def[1](ev);
+    ev.sMax = 0;
+    ev.parts.forEach(function (p) { ev.sMax = Math.max(ev.sMax, p.sEnd); });
+    ev.sMax = Math.max(ev.sMax, HCAL[1]) + 0.8;
+    return ev;
+  }
+
+  // ---- drawing ----
+  var W = 0, K = 1, CX = 0, CY = 0, dpr = 1, staticLayer = null;
+  function X(x) { return CX + x * K; }
+  function Y(y) { return CY - y * K; }
+  function ring(c, r1, r2, a1, a2) {           // annulus sector, angles in physics convention
+    c.beginPath();
+    c.arc(CX, CY, r2 * K, -a1, -a2, true);
+    c.arc(CX, CY, r1 * K, -a2, -a1, false);
+    c.closePath();
+  }
+  function yokeCell(c, a1, a2, k, gap) {
+    var nx = Math.cos(k * FACE), ny = Math.sin(k * FACE), tx = -ny, ty = nx;
+    var h1 = a1 * Math.tan(FACE / 2) - gap, h2 = a2 * Math.tan(FACE / 2) - gap;
+    c.beginPath();
+    c.moveTo(X(a1 * nx - h1 * tx), Y(a1 * ny - h1 * ty));
+    c.lineTo(X(a1 * nx + h1 * tx), Y(a1 * ny + h1 * ty));
+    c.lineTo(X(a2 * nx + h2 * tx), Y(a2 * ny + h2 * ty));
+    c.lineTo(X(a2 * nx - h2 * tx), Y(a2 * ny - h2 * ty));
+    c.closePath();
+  }
+  function fontPx(scale) { return Math.max(9, Math.round(W * scale)) * dpr; }
+
+  function drawStatic() {
+    staticLayer = document.createElement("canvas");
+    staticLayer.width = canvas.width; staticLayer.height = canvas.height;
+    var c = staticLayer.getContext("2d"), i, k;
+    c.lineWidth = Math.max(0.6, 0.6 * dpr);
+    // yoke and muon stations
+    YOKE.forEach(function (L) {
+      for (k = 0; k < 12; k++) {
+        yokeCell(c, L[0], L[1], k, 0.06);
+        c.fillStyle = L[2] === "mb" ? C.mb : C.iron; c.fill();
+        c.strokeStyle = L[2] === "mb" ? C.mbLine : C.ironLine; c.stroke();
+      }
+    });
+    // coil
+    ring(c, COIL[0], COIL[1], 0, TWO_PI); c.fillStyle = C.coil; c.fill("evenodd");
+    // HCAL and ECAL with their segmentation
+    [[HCAL, C.hcal, C.hcalLine, 72], [ECAL, C.ecal, C.ecalLine, 180]].forEach(function (d) {
+      ring(c, d[0][0], d[0][1], 0, TWO_PI); c.fillStyle = d[1]; c.fill("evenodd");
+      c.strokeStyle = d[2]; c.beginPath();
+      for (i = 0; i < d[3]; i++) {
+        var a = i * TWO_PI / d[3];
+        c.moveTo(X(d[0][0] * Math.cos(a)), Y(d[0][0] * Math.sin(a)));
+        c.lineTo(X(d[0][1] * Math.cos(a)), Y(d[0][1] * Math.sin(a)));
+      }
+      c.stroke();
+    });
+    // tracker
+    c.beginPath(); c.arc(CX, CY, TRACKER * K, 0, TWO_PI); c.fillStyle = C.tracker; c.fill();
+    c.strokeStyle = C.trackerLine;
+    TRACKER_LAYERS.forEach(function (r) { c.beginPath(); c.arc(CX, CY, r * K, 0, TWO_PI); c.stroke(); });
+    // labels (only when there is room)
+    if (W >= 300) {
+      c.fillStyle = C.label; c.textAlign = "center"; c.textBaseline = "middle";
+      c.font = "600 " + fontPx(0.021) + "px system-ui, sans-serif";
+      [["tracker", -0.8], ["ECAL", -1.52], ["HCAL", -2.35], ["coil · 3.8 T", -3.37],
+       ["iron + muon chambers", -5.76]].forEach(function (l) { c.fillText(l[0], X(0), Y(l[1])); });
+    }
+    // scale bar
+    var y0 = Y(-HALF_VIEW + 0.35), x1 = X(HALF_VIEW - 0.3), x0 = x1 - K;
+    c.strokeStyle = C.label; c.lineWidth = 1.5 * dpr;
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y0); c.stroke();
+    c.fillStyle = C.label; c.textAlign = "right"; c.textBaseline = "bottom";
+    c.font = fontPx(0.022) + "px system-ui, sans-serif";
+    c.fillText("1 m", x1, y0 - 4 * dpr);
+  }
+
+  function drawTrack(p, sNow) {
+    var pts = p.pts, i = 1;
+    ctx.beginPath(); ctx.moveTo(X(0), Y(0));
+    for (; i < pts.length && pts[i][2] <= sNow; i++) ctx.lineTo(X(pts[i][0]), Y(pts[i][1]));
+    if (i < pts.length && i > 0) {           // interpolate the growing tip
+      var a = pts[i - 1], b = pts[i], f = (sNow - a[2]) / (b[2] - a[2] || 1);
+      ctx.lineTo(X(a[0] + f * (b[0] - a[0])), Y(a[1] + f * (b[1] - a[1])));
+    }
+    ctx.stroke();
+  }
+  function drawDeposits(bins, layer, rgb, sNow) {
+    for (var b = 0; b < NBINS; b++) {
+      var d = bins[b];
+      if (!d || d.E < 0.4 || sNow < d.s) continue;
+      var grow = Math.min(1, (sNow - d.s) / 0.5);
+      var f = Math.min(1, 0.12 + 0.88 * Math.log(1 + d.E) / Math.log(1 + 120));
+      ring(ctx, layer[0], layer[0] + (layer[1] - layer[0]) * f * grow,
+           b * TWO_PI / NBINS + 0.004, (b + 1) * TWO_PI / NBINS - 0.004);
+      ctx.fillStyle = "rgba(" + rgb + "," + (0.45 + 0.55 * f).toFixed(2) + ")";
+      ctx.fill();
+    }
+  }
+
+  function drawEvent(ev, sNow, alpha) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+    if (!ev) return;
+    ctx.globalAlpha = alpha;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    drawDeposits(ev.ecal, ECAL, C.ecalDep, sNow);
+    drawDeposits(ev.hcal, HCAL, C.hcalDep, sNow);
+    // muon chambers with hits
+    ctx.fillStyle = C.mbHit;
+    ev.parts.forEach(function (p) {
+      p.chambers.forEach(function (ch) {
+        if (sNow < ch.s) return;
+        yokeCell(ctx, YOKE[ch.li][0], YOKE[ch.li][1], ch.k, 0.06); ctx.fill();
+      });
+    });
+    // tracks: soft first, leptons on top
+    var lw = Math.max(1, W / 420) * dpr;
+    ev.parts.forEach(function (p) {
+      if (p.type === "h") {
+        ctx.strokeStyle = C.soft; ctx.lineWidth = (p.pt > 5 ? 1.3 : 0.8) * lw; drawTrack(p, sNow);
+      } else if (p.type === "g") {
+        if (!p.hard) return;                      // only the hard photons drawn as lines
+        ctx.strokeStyle = C.photon; ctx.lineWidth = 2.6 * lw;
+        ctx.setLineDash([7 * dpr, 4 * dpr]); drawTrack(p, sNow); ctx.setLineDash([]);
+      }
+    });
+    ev.parts.forEach(function (p) {
+      if (p.type === "e") { ctx.strokeStyle = C.electron; ctx.lineWidth = 2.8 * lw; drawTrack(p, sNow); }
+      if (p.type === "mu") { ctx.strokeStyle = C.muon; ctx.lineWidth = 2.4 * lw; drawTrack(p, sNow); }
+    });
+    // muon chamber hits: red square where the muon crossed the chamber
+    ctx.fillStyle = C.muon; ctx.strokeStyle = C.text; ctx.lineWidth = 0.8 * dpr;
+    var hs = Math.max(5 * dpr, 0.28 * K);
+    ev.parts.forEach(function (p) {
+      p.chambers.forEach(function (ch) {
+        if (sNow < ch.s1) return;
+        ctx.save();
+        ctx.translate(X((ch.x0 + ch.x1) / 2), Y((ch.y0 + ch.y1) / 2));
+        ctx.rotate(-ch.k * FACE);
+        ctx.fillRect(-hs / 2, -hs / 2, hs, hs); ctx.strokeRect(-hs / 2, -hs / 2, hs, hs);
+        ctx.restore();
+      });
+    });
+    // tracker hits
+    ctx.fillStyle = C.hit;
+    var rh = 1.3 * lw;
+    ev.parts.forEach(function (p) {
+      p.hits.forEach(function (h) {
+        if (h[2] > sNow) return;
+        ctx.beginPath(); ctx.arc(X(h[0]), Y(h[1]), rh, 0, TWO_PI); ctx.fill();
+      });
+    });
+    // missing transverse energy
+    if (ev.met && sNow > 1.0) {
+      var len = Math.min(1, (sNow - 1.0) / 1.0) * Math.min(3.4, 0.8 + ev.met.pt / 25);
+      var ex = len * Math.cos(ev.met.phi), ey = len * Math.sin(ev.met.phi);
+      ctx.strokeStyle = C.met; ctx.fillStyle = C.met; ctx.lineWidth = 2 * lw;
+      ctx.setLineDash([7 * dpr, 4 * dpr]);
+      ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(ex), Y(ey)); ctx.stroke();
+      ctx.setLineDash([]);
+      var hd = 0.28, a = ev.met.phi;
+      ctx.beginPath(); ctx.moveTo(X(ex), Y(ey));
+      ctx.lineTo(X(ex - hd * Math.cos(a - 0.4)), Y(ey - hd * Math.sin(a - 0.4)));
+      ctx.lineTo(X(ex - hd * Math.cos(a + 0.4)), Y(ey - hd * Math.sin(a + 0.4)));
+      ctx.closePath(); ctx.fill();
+    }
+    // caption
+    ctx.globalAlpha = Math.min(1, alpha * 1.5);
+    ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+    var xl = X(-HALF_VIEW + 0.15), yl = Y(-HALF_VIEW + 0.15);
+    ctx.fillStyle = C.label; ctx.font = fontPx(0.021) + "px system-ui, sans-serif";
+    ctx.fillText("simulated event", xl, yl);
+    ctx.fillStyle = C.text; ctx.font = "600 " + fontPx(0.03) + "px system-ui, sans-serif";
+    ctx.fillText(ev.name, xl, yl - fontPx(0.026));
+    // experiment name (same size, 16 px, in all the displays)
+    var NAME_PX = 16;
+    ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = C.text; ctx.font = "700 " + NAME_PX * dpr + "px system-ui, sans-serif";
+    ctx.fillText("CMS", 6 * dpr, 5 * dpr);
+    ctx.globalAlpha = 1;
+  }
+
+  // ---- legend under the canvas ----
+  function legend() {
+    var el = document.getElementById("cms-event-legend");
+    if (!el) return;
+    var items = [["━", C.muon, "muon"], ["━", C.electron, "electron"],
+                 ["┄", C.photon, "photon"], ["━", C.soft, "charged hadron"],
+                 ["■", "rgb(" + C.ecalDep + ")", "ECAL energy"],
+                 ["■", "rgb(" + C.hcalDep + ")", "HCAL energy"],
+                 ["■", C.mbHit, "muon chamber"], ["■", C.muon, "muon chamber hit"],
+                 ["┄", C.met, "<i>E\u0338</i><sub>T</sub>"]];
+    el.innerHTML = items.map(function (it) {
+      return '<span class="text-nowrap me-3"><span style="color:' + it[1] + '">' + it[0] +
+             "</span> " + it[2] + "</span>";
+    }).join(" ");
+  }
+
+  // ---- sizing, theme, animation loop ----
+  function resize() {
+    var w = Math.round(canvas.clientWidth);
+    if (!w) return;
+    dpr = window.devicePixelRatio || 1;
+    W = w;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(w * dpr);
+    canvas.style.height = w + "px";
+    K = canvas.width / (2 * HALF_VIEW); CX = canvas.width / 2; CY = canvas.height / 2;
+    drawStatic();
+  }
+  function setTheme() { C = isDark() ? PALETTES.dark : PALETTES.light; legend(); resize(); }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var ev = null, t0 = 0;
+  resize(); legend();
+  window.addEventListener("resize", function () { resize(); if (reduceMotion) drawEvent(ev, Infinity, 1); });
+  if (window.MutationObserver) {
+    new MutationObserver(function () { setTheme(); if (reduceMotion) drawEvent(ev, Infinity, 1); })
+      .observe(document.documentElement, {attributes: true, attributeFilter: ["data-bs-theme"]});
+  }
+
+  if (reduceMotion) {                 // still pictures, a new event every 8 s
+    var still = function () { ev = nextEvent(); drawEvent(ev, Infinity, 1); };
+    still(); setInterval(still, 4000);
+    return;
+  }
+  function frame(now) {
+    if (!staticLayer || !W) resize();
+    if (!ev) { ev = nextEvent(); t0 = now; }
+    var t = (now - t0) / 1000, grow = ev.sMax / SPEED;
+    if (t > grow + HOLD + FADE) { ev = nextEvent(); t0 = now; t = 0; }
+    var alpha = t > grow + HOLD ? 1 - (t - grow - HOLD) / FADE : 1;
+    if (staticLayer && W) drawEvent(ev, t * SPEED, Math.max(0, alpha));
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+})();
+</script>

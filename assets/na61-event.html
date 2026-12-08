@@ -1,0 +1,350 @@
+{#- Animated NA61/SHINE (CERN SPS H2 beam line) event display (included by assets/login.html;
+    ConfigMap jupyterhub-templates). Top view at true scale (approximate positions, beam from the
+    left): target with the Vertex Detector, superconducting dipoles VTX-1 (1.5 T) and VTX-2 (1.1 T)
+    with VTPC-1 and VTPC-2 inside, GTPC and FTPC-1..3 on the beam line, MTPC-L/R, ToF-L/R/F
+    walls, PSD (Projectile Spectator Detector) at the end. Both dipoles bend in the horizontal
+    plane. Simulated, illustrative events: central and peripheral Pb+Pb at 150A GeV/c, Ar+Sc
+    (system-size scan), p+C at 31 GeV/c (T2K neutrino flux). Charged tracks coloured by charge,
+    with TPC clusters; spectators to the PSD. Each event is drawn once and revealed along the
+    beam. Follows the light/dark theme of the hub; still pictures (a new one every 4 s) for
+    prefers-reduced-motion. #}
+<figure class="na61-event mx-auto" style="width: 100%; max-width: 680px;">
+  <canvas id="na61-event-canvas" style="width: 100%; display: block;" role="img"
+          aria-label="Animation of simulated events in the NA61/SHINE detector at CERN, top view"></canvas>
+  <figcaption class="text-muted mt-2" id="na61-event-legend" style="font-size: 0.75rem; line-height: 1.5;"></figcaption>
+</figure>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("na61-event-canvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var TWO_PI = 2 * Math.PI;
+
+  // ---- geometry: z along the beam from the target, x horizontal (bending plane), metres ----
+  var Z_MIN = -3, Z_MAX = 19.5, X_MAX = 4.5;
+  var MAGNETS = [{z0: 0.25, z1: 3.25, half: 2.4, B: 1.5, label: "VTX-1 · 1.5 T"},
+                 {z0: 3.95, z1: 7.15, half: 2.4, B: 1.1, label: "VTX-2 · 1.1 T"}];
+  var TPCS = [  // [z0, z1, x0, x1, label]
+    [0.5, 3.0, 0.06, 1.0, "VTPC-1"], [0.5, 3.0, -1.0, -0.06, ""],
+    [4.3, 6.8, 0.06, 1.0, "VTPC-2"], [4.3, 6.8, -1.0, -0.06, ""],
+    [3.45, 3.85, -0.1, 0.1, ""],                                    // GTPC
+    [7.35, 7.75, -0.2, 0.2, ""], [8.4, 9.4, -0.2, 0.2, ""], [10.4, 11.4, -0.2, 0.2, ""],  // FTPCs
+    [8.0, 11.9, 0.25, 4.15, "MTPC-L"], [8.0, 11.9, -4.15, -0.25, "MTPC-R"]];
+  var TOF = {z0: 12.6, z1: 12.8, ranges: [[0.8, 4.4], [-4.4, -0.8], [0.1, 0.8], [-0.8, -0.1]], cell: 0.3};
+  var PSD = {z0: 17.0, z1: 18.6, half: 0.6, cell: 0.2};
+  var VD = [0.12, 0.3, 0.06];
+  var SPEED = 13, HOLD = 1.5, FADE = 0.35;
+
+  var PALETTES = {
+    light: {
+      beamline: "#b9c2cc", magnet: "#8796ad", field: "#f1f4f9", tpc: "#e9f2ea", tpcLine: "#a6c6ab",
+      tof: "#ece6f6", tofLine: "#b7a6dc", tofHit: "#8455c9", psd: "#e7eef9", psdLine: "#a9bcda",
+      vd: "#9aa7b6", label: "#55606b", text: "#2c3640", pos: "200,60,40", neg: "37,99,235",
+      spect: "#7d8894", beam: "#7d8894", psdDep: "45,105,210"},
+    dark: {
+      beamline: "#3c454f", magnet: "#5b6b84", field: "#1b222c", tpc: "#16251b", tpcLine: "#3f6b4a",
+      tof: "#2a2438", tofLine: "#5c4d86", tofHit: "#a77ef0", psd: "#1c2433", psdLine: "#3e5272",
+      vd: "#6c7a8a", label: "#9aa5b0", text: "#dce3ea", pos: "255,120,90", neg: "110,168,255",
+      spect: "#8995a1", beam: "#8995a1", psdDep: "90,150,255"}
+  };
+  function isDark() {
+    var t = document.documentElement.getAttribute("data-bs-theme");
+    if (t) return t === "dark";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  var C = isDark() ? PALETTES.dark : PALETTES.light;
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function gauss() {
+    var u = 1 - Math.random(), v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(TWO_PI * v);
+  }
+  function field(z, x) {
+    for (var i = 0; i < MAGNETS.length; i++) {
+      var m = MAGNETS[i];
+      if (z >= m.z0 && z < m.z1 && Math.abs(x) < m.half) return m.B;
+    }
+    return 0;
+  }
+  function inTpc(z, x) {
+    for (var i = 0; i < TPCS.length; i++) {
+      var t = TPCS[i];
+      if (z >= t[0] && z <= t[1] && x >= t[2] && x <= t[3]) return true;
+    }
+    return false;
+  }
+
+  // ---- events ----
+  // charged track: q, p (GeV/c, in the bending plane), alpha = angle to the beam axis
+  function track(ev, q, p, alpha, x0) {
+    var z = 0, x = x0 || 0, a = alpha, ds = 0.05, s = 0, lastCl = -1;
+    var pts = [[z, x]], cl = [];
+    while (s < 40) {
+      var B = field(z, x);
+      if (B) a -= 0.3 * q * B * ds / p;
+      var zn = z + Math.cos(a) * ds, xn = x + Math.sin(a) * ds;
+      s += ds;
+      if (zn < Z_MIN || Math.abs(xn) > X_MAX || zn > Z_MAX) break;
+      if (z < TOF.z0 && zn >= TOF.z0) {                     // ToF hit (the track ends there)
+        var hit = TOF.ranges.some(function (r) { return xn >= r[0] && xn <= r[1]; });
+        if (hit) { ev.tof.push({cell: Math.floor(xn / TOF.cell), x: xn}); pts.push([zn, xn]); break; }
+      }
+      if (z < PSD.z0 && zn >= PSD.z0 && Math.abs(xn) < PSD.half) {
+        psd(ev, xn, p); pts.push([zn, xn]); break;
+      }
+      z = zn; x = xn;
+      if (inTpc(z, x) && s - lastCl > 0.14) { cl.push([z, x]); lastCl = s; }
+      if (Math.round(s / ds) % 3 === 0) pts.push([z, x]);
+    }
+    pts.push([z, x]);
+    ev.tracks.push({q: q, pts: pts, cl: cl});
+  }
+  function psd(ev, x, E) {
+    var cell = Math.floor(x / PSD.cell);
+    ev.psd[cell] = (ev.psd[cell] || 0) + E;
+  }
+  function spectator(ev, pBeam, x0) {           // neutral spectator: straight to the PSD
+    var a = gauss() * 0.004, x1 = x0 + Math.tan(a) * PSD.z0;
+    ev.spect.push([x0, x1]);
+    if (Math.abs(x1) < PSD.half) psd(ev, x1, pBeam);
+  }
+  // produced particles: rapidity around midrapidity, exponential pT
+  function produce(ev, n, yMid, sigmaY) {
+    for (var i = 0; i < n; i++) {
+      var m = Math.random() < 0.15 ? 0.938 : 0.1396;
+      var pT = -0.38 * Math.log(1 - Math.random() * 0.995), y = yMid + sigmaY * gauss();
+      var mT = Math.sqrt(pT * pT + m * m), pz = mT * Math.sinh(y), px = pT * Math.cos(rnd(0, TWO_PI));
+      if (pz < 0.15) continue;
+      track(ev, Math.random() < 0.55 ? 1 : -1, Math.hypot(px, pz), Math.atan2(px, pz));
+    }
+  }
+
+  var EVENTS = [
+    ["Pb+Pb 150A GeV/c, central", "Pb 150A GeV/c", function (ev) {
+      produce(ev, 330, 2.9, 1.3);
+      for (var i = 0; i < 2; i++) spectator(ev, 150, 0.005 * gauss());
+    }],
+    ["Pb+Pb 150A GeV/c, peripheral", "Pb 150A GeV/c", function (ev) {
+      produce(ev, 70, 2.9, 1.3);
+      for (var i = 0; i < 26; i++) spectator(ev, 150, 0.005 * gauss());
+      for (i = 0; i < 6; i++) track(ev, 1, 2 * 150 * rnd(0.97, 1.0), 0.003 * gauss());   // fragments, A/Z ~ 2
+    }],
+    ["Ar+Sc 150A GeV/c (system-size scan)", "Ar 150A GeV/c", function (ev) {
+      produce(ev, 110, 2.9, 1.25);
+      for (var i = 0; i < 7; i++) spectator(ev, 150, 0.005 * gauss());
+    }],
+    ["p + C 31 GeV/c (T2K neutrino flux)", "p 31 GeV/c", function (ev) {
+      produce(ev, 9, 1.7, 1.0);
+      track(ev, 1, rnd(18, 28), 0.02 * gauss());          // leading proton
+    }]
+  ];
+  var order = [], pos = 0;
+  function nextEvent() {
+    if (pos >= order.length) {
+      var last = order[order.length - 1];
+      order = EVENTS.map(function (e, i) { return i; });
+      for (var i = order.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t;
+      }
+      if (order[0] === last) order.push(order.shift());
+      pos = 0;
+    }
+    var def = EVENTS[order[pos++]];
+    var ev = {name: def[0], beam: def[1], tracks: [], spect: [], tof: [], psd: {}};
+    def[2](ev);
+    return ev;
+  }
+
+  // ---- drawing ----
+  var W = 0, dpr = 1, K = 1, X0 = 0, CY = 0, staticLayer = null, eventLayer = null, layerEv = null;
+  function SX(z) { return X0 + (z - Z_MIN) * K; }
+  function SY(x) { return CY - x * K; }
+  function fontPx(scale, min) { return Math.max(min || 9, Math.round(W * scale)) * dpr; }
+  function rect(c, z0, z1, x0, x1) { c.beginPath(); c.rect(SX(z0), SY(x1), SX(z1) - SX(z0), SY(x0) - SY(x1)); }
+  function layer() {
+    var l = document.createElement("canvas");
+    l.width = canvas.width; l.height = canvas.height;
+    return l;
+  }
+
+  function drawStatic() {
+    staticLayer = layer();
+    var c = staticLayer.getContext("2d");
+    c.lineWidth = Math.max(0.6, 0.8 * dpr);
+    // magnets: field region and B symbols
+    MAGNETS.forEach(function (m) {
+      rect(c, m.z0, m.z1, -m.half, m.half); c.fillStyle = C.field; c.fill();
+      c.strokeStyle = C.magnet; c.setLineDash([5 * dpr, 3 * dpr]); c.stroke(); c.setLineDash([]);
+      c.fillStyle = C.magnet;
+      var r = Math.max(2.5 * dpr, 0.09 * K);
+      [[-1.7, 0.3], [-1.7, 0.7], [1.7, 0.3], [1.7, 0.7]].forEach(function (p) {
+        var cz = m.z0 + p[1] * (m.z1 - m.z0);
+        c.beginPath(); c.arc(SX(cz), SY(p[0]), r, 0, TWO_PI); c.strokeStyle = C.magnet; c.stroke();
+        c.beginPath(); c.arc(SX(cz), SY(p[0]), r * 0.3, 0, TWO_PI); c.fill();
+      });
+    });
+    // beam line
+    c.strokeStyle = C.beamline; c.setLineDash([4 * dpr, 4 * dpr]);
+    c.beginPath(); c.moveTo(SX(Z_MIN), SY(0)); c.lineTo(SX(Z_MAX), SY(0)); c.stroke(); c.setLineDash([]);
+    // TPCs, vertex detector, ToF, PSD
+    TPCS.forEach(function (t) {
+      rect(c, t[0], t[1], t[2], t[3]); c.fillStyle = C.tpc; c.fill(); c.strokeStyle = C.tpcLine; c.stroke();
+    });
+    rect(c, VD[0], VD[1], -VD[2], VD[2]); c.fillStyle = C.vd; c.fill();
+    TOF.ranges.forEach(function (r) {
+      rect(c, TOF.z0, TOF.z1, r[0], r[1]); c.fillStyle = C.tof; c.fill(); c.strokeStyle = C.tofLine; c.stroke();
+    });
+    for (var k = -PSD.half / PSD.cell; k < PSD.half / PSD.cell; k++) {
+      rect(c, PSD.z0, PSD.z1, k * PSD.cell, (k + 1) * PSD.cell);
+      c.fillStyle = C.psd; c.fill(); c.strokeStyle = C.psdLine; c.stroke();
+    }
+    // labels
+    var narrow = W < 420;
+    c.fillStyle = C.label; c.textAlign = "center";
+    c.font = "600 " + fontPx(0.017) + "px system-ui, sans-serif";
+    c.textBaseline = "bottom";
+    MAGNETS.forEach(function (m) {
+      c.fillText(narrow ? m.label.split(" ")[0] : m.label, SX((m.z0 + m.z1) / 2), SY(m.half) - 3 * dpr);
+    });
+    c.fillText("ToF", SX((TOF.z0 + TOF.z1) / 2), SY(4.4) - 3 * dpr);
+    c.fillText("PSD", SX((PSD.z0 + PSD.z1) / 2), SY(PSD.half) - 3 * dpr);
+    c.textBaseline = "middle";
+    TPCS.forEach(function (t) {
+      if (!t[4]) return;
+      var big = t[4].indexOf("MTPC") === 0;
+      c.fillText(t[4], SX((t[0] + t[1]) / 2), SY(big ? (t[2] + t[3]) / 2 + (t[2] > 0 ? 1.4 : -1.4) : t[3] + 0.35));
+    });
+    if (!narrow) {
+      c.font = fontPx(0.015) + "px system-ui, sans-serif"; c.textBaseline = "top";
+      c.fillText("GTPC, FTPCs on the beam line", SX(9.9), SY(-0.25) + 3 * dpr);
+    }
+    // scale bar
+    var y0 = canvas.height - 8 * dpr, x1 = SX(Z_MAX), x0 = x1 - 5 * K;
+    c.strokeStyle = C.label; c.lineWidth = 1.5 * dpr;
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y0); c.stroke();
+    c.textAlign = "right"; c.textBaseline = "bottom"; c.font = fontPx(0.016) + "px system-ui, sans-serif";
+    c.fillText("5 m · true scale", x1, y0 - 3 * dpr);
+  }
+
+  function drawEventLayer(ev) {
+    eventLayer = layer(); layerEv = ev;
+    var c = eventLayer.getContext("2d"), lw = Math.max(0.6, W / 900) * dpr;
+    c.lineCap = "round"; c.lineJoin = "round";
+    // beam
+    c.strokeStyle = C.beam; c.lineWidth = 1.6 * lw * 1.5;
+    c.beginPath(); c.moveTo(SX(Z_MIN), SY(0)); c.lineTo(SX(0), SY(0)); c.stroke();
+    c.fillStyle = C.beam; c.textAlign = "left"; c.textBaseline = "bottom";
+    c.font = fontPx(0.017, 9) + "px system-ui, sans-serif";
+    c.fillText(ev.beam, SX(Z_MIN) + 2 * dpr, SY(0) - 3 * dpr);
+    // PSD energy
+    var keys = Object.keys(ev.psd);
+    keys.forEach(function (k) {
+      var E = ev.psd[k], f = Math.min(1, 0.15 + 0.85 * Math.log(1 + E) / Math.log(1 + 2000));
+      rect(c, PSD.z0, PSD.z1, k * PSD.cell, (+k + 1) * PSD.cell);
+      c.fillStyle = "rgba(" + C.psdDep + "," + (0.4 + 0.6 * f).toFixed(2) + ")"; c.fill();
+    });
+    // ToF hits
+    c.fillStyle = C.tofHit;
+    ev.tof.forEach(function (h) {
+      rect(c, TOF.z0 - 0.05, TOF.z1 + 0.05, h.cell * TOF.cell + 0.02, (h.cell + 1) * TOF.cell - 0.02); c.fill();
+    });
+    // spectators
+    c.strokeStyle = C.spect; c.lineWidth = lw; c.setLineDash([4 * dpr, 3 * dpr]);
+    ev.spect.forEach(function (s) {
+      c.beginPath(); c.moveTo(SX(0), SY(s[0])); c.lineTo(SX(PSD.z0), SY(s[1])); c.stroke();
+    });
+    c.setLineDash([]);
+    // tracks and TPC clusters
+    var alpha = ev.tracks.length > 150 ? 0.35 : 0.6;
+    ev.tracks.forEach(function (t) {
+      c.strokeStyle = "rgba(" + (t.q > 0 ? C.pos : C.neg) + "," + alpha + ")"; c.lineWidth = lw;
+      c.beginPath(); c.moveTo(SX(t.pts[0][0]), SY(t.pts[0][1]));
+      for (var i = 1; i < t.pts.length; i++) c.lineTo(SX(t.pts[i][0]), SY(t.pts[i][1]));
+      c.stroke();
+    });
+    var d = Math.max(1, 1.3 * lw);
+    ev.tracks.forEach(function (t) {
+      c.fillStyle = "rgb(" + (t.q > 0 ? C.pos : C.neg) + ")";
+      t.cl.forEach(function (p) { c.fillRect(SX(p[0]) - d / 2, SY(p[1]) - d / 2, d, d); });
+    });
+  }
+
+  function draw(ev, zNow, alpha) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+    if (!ev) return;
+    if (layerEv !== ev) drawEventLayer(ev);
+    ctx.globalAlpha = alpha;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, Math.min(canvas.width, Math.max(0, SX(zNow))), canvas.height); ctx.clip();
+    ctx.drawImage(eventLayer, 0, 0);
+    ctx.restore();
+    // caption
+    ctx.globalAlpha = Math.min(1, alpha * 1.5);
+    ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+    var xl = 6 * dpr, yl = canvas.height - 6 * dpr;
+    ctx.fillStyle = C.label; ctx.font = fontPx(0.016) + "px system-ui, sans-serif";
+    ctx.fillText("simulated event · top view", xl, yl);
+    ctx.fillStyle = C.text; ctx.font = "600 " + fontPx(0.022, 10) + "px system-ui, sans-serif";
+    ctx.fillText(ev.name, xl, yl - fontPx(0.02));
+    // experiment name (same size, 16 px, in all the displays)
+    var NAME_PX = 16;
+    ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = C.text; ctx.font = "700 " + NAME_PX * dpr + "px system-ui, sans-serif";
+    ctx.fillText("NA61/SHINE", 6 * dpr, 5 * dpr);
+    ctx.globalAlpha = 1;
+  }
+
+  function legend() {
+    var el = document.getElementById("na61-event-legend");
+    if (!el) return;
+    var items = [["━", C.beam, "beam"], ["━", "rgb(" + C.pos + ")", "positive track"],
+                 ["━", "rgb(" + C.neg + ")", "negative track"], ["▪", C.label, "TPC clusters"],
+                 ["┄", C.spect, "neutral spectators"], ["■", C.tofHit, "ToF hit"],
+                 ["■", "rgb(" + C.psdDep + ")", "PSD energy"],
+                 ["⊙", C.label, "B field"]];
+    el.innerHTML = items.map(function (it) {
+      return '<span class="text-nowrap me-3"><span style="color:' + it[1] + '">' + it[0] + "</span> " + it[2] + "</span>";
+    }).join(" ");
+  }
+
+  function resize() {
+    var w = Math.round(canvas.clientWidth);
+    if (!w) return;
+    dpr = window.devicePixelRatio || 1; W = w;
+    var h = Math.round(w * 0.5);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.height = h + "px";
+    K = canvas.width * 0.97 / (Z_MAX - Z_MIN);
+    X0 = canvas.width * 0.015; CY = canvas.height * 0.46;
+    drawStatic(); layerEv = null;
+  }
+  function setTheme() { C = isDark() ? PALETTES.dark : PALETTES.light; legend(); resize(); }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var ev = null, t0 = 0;
+  resize(); legend();
+  window.addEventListener("resize", function () { resize(); if (reduceMotion) draw(ev, Infinity, 1); });
+  if (window.MutationObserver) {
+    new MutationObserver(function () { setTheme(); if (reduceMotion) draw(ev, Infinity, 1); })
+      .observe(document.documentElement, {attributes: true, attributeFilter: ["data-bs-theme"]});
+  }
+  if (reduceMotion) {
+    var still = function () { ev = nextEvent(); draw(ev, Infinity, 1); };
+    still(); setInterval(still, 4000);
+    return;
+  }
+  function frame(now) {
+    if (!staticLayer || !W) resize();
+    if (!ev) { ev = nextEvent(); t0 = now; }
+    var t = (now - t0) / 1000, grow = (Z_MAX - Z_MIN) / SPEED;
+    if (t > grow + HOLD + FADE) { ev = nextEvent(); t0 = now; t = 0; }
+    var alpha = t > grow + HOLD ? Math.max(0, 1 - (t - grow - HOLD) / FADE) : 1;
+    if (staticLayer && W) draw(ev, Z_MIN + t * SPEED, alpha);
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+})();
+</script>

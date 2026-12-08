@@ -44,16 +44,26 @@ bash ./scripts/oauth_secret.sh
 ## Add allowed users secret
 ./scripts/users_secret.sh assets/users.json
 
-## Add custom spawn page
-kube_create_or_update configmap jupyterhub-templates --from-file=assets/spawn.html
+## Custom spawn page and login page (animated CMS, Super-Kamiokande, DUNE, AMBER, NA61/SHINE and
+## WarsawTPC events)
+kube_create_or_update configmap jupyterhub-templates --from-file=assets/spawn.html \
+  --from-file=assets/login.html --from-file=assets/cms-event.html --from-file=assets/sk-event.html \
+  --from-file=assets/dune-event.html --from-file=assets/amber-event.html --from-file=assets/na61-event.html \
+  --from-file=assets/warsawtpc-event.html
 
-## Image left of the selection menu on the spawn page (PNG, JPEG or SVG, under 1 MB: ConfigMap limit).
-## Override with SPAWN_LOGO=<file> ./deploy.sh; SPAWN_LOGO= (empty) shows no image.
-## The image is a link to SPAWN_LOGO_LINK; SPAWN_LOGO_LINK= (empty): no link.
+## Logos left of the announcement banner on the spawn page (PNG, JPEG or SVG; all files under
+## 1 MB together: ConfigMap limit): the institute logo INSTITUTE_LOGO (stored as institute-logo.<ext>)
+## and, right of it, the group logo SPAWN_LOGO. Each is a link: INSTITUTE_LOGO_LINK, SPAWN_LOGO_LINK.
+## Override with e.g. SPAWN_LOGO=<file> ./deploy.sh; an empty value (SPAWN_LOGO=) leaves the logo
+## (or the link) out.
 SPAWN_LOGO="${SPAWN_LOGO-assets/images/ZCiOF_logo_600.png}"
 SPAWN_LOGO_LINK="${SPAWN_LOGO_LINK-https://hep.fuw.edu.pl}"
+INSTITUTE_LOGO="${INSTITUTE_LOGO-assets/images/FUW_symbol.png}"
+INSTITUTE_LOGO_LINK="${INSTITUTE_LOGO_LINK-https://www.fuw.edu.pl}"
 kube_create_or_update configmap jupyterhub-spawn-logo ${SPAWN_LOGO:+--from-file="$SPAWN_LOGO"} \
-  ${SPAWN_LOGO_LINK:+--from-literal=link="$SPAWN_LOGO_LINK"}
+  ${SPAWN_LOGO_LINK:+--from-literal=link="$SPAWN_LOGO_LINK"} \
+  ${INSTITUTE_LOGO:+--from-file=institute-logo."${INSTITUTE_LOGO##*.}"="$INSTITUTE_LOGO"} \
+  ${INSTITUTE_LOGO_LINK:+--from-literal=institute-link="$INSTITUTE_LOGO_LINK"}
 
 ## Spawn page profiles (profiles/*.yaml, read by the hub at every spawn page) and their scripts
 ## (profiles/scripts/, mounted at /opt/profile-scripts in the notebook pods).

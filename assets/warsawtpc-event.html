@@ -1,0 +1,332 @@
+{#- Animated WarsawTPC (formerly ELITPC) event display (included by assets/login.html; ConfigMap
+    jupyterhub-templates). Active-target TPC for photonuclear reactions in a gamma beam:
+    top view of the active volume at true scale (33.2 cm along the beam x 20 cm, 19.6 cm drift),
+    with the three readout strip directions U, V, W at 60 deg (1.5 mm pitch), and the three
+    strip-vs-drift-time projections U, V, W that fill up in drift-time order, in the ROOT parula
+    colour scale. Simulated, illustrative events in CO2 at 130 mbar (16O: 250 mbar): 16O(gamma,alpha)12C
+    (long alpha, short 12C, back to back), 12C(gamma,3alpha) through 8Be + alpha and 12C(gamma,3alpha)
+    direct breakup, with Bragg peaks at the track ends. Follows the light/dark theme of the hub;
+    still pictures (a new one every 5 s) for prefers-reduced-motion. #}
+<figure class="warsawtpc-event mx-auto" style="width: 100%; max-width: 560px;">
+  <canvas id="warsawtpc-event-canvas" style="width: 100%; display: block;" role="img"
+          aria-label="Animation of simulated photonuclear reactions in the WarsawTPC detector, top view and U, V, W strip projections"></canvas>
+  <figcaption class="text-muted mt-2" id="warsawtpc-event-legend" style="font-size: 0.75rem; line-height: 1.5;"></figcaption>
+</figure>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("warsawtpc-event-canvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var TWO_PI = 2 * Math.PI, S3 = Math.sqrt(3) / 2;
+
+  // ---- geometry (cm): x along the beam, y across, z drift (readout plane at z = 0) ----
+  var X_L = 33.2, Y_L = 20, Z_L = 19.6, PITCH = 0.15;
+  var DIRS = [  // strip coordinate of a point (x, y) for U, V, W, and its range over the chamber
+    {name: "U", f: function (x, y) { return x; }},
+    {name: "V", f: function (x, y) { return -0.5 * x + S3 * y; }},
+    {name: "W", f: function (x, y) { return -0.5 * x - S3 * y; }}];
+  DIRS.forEach(function (d) {
+    var v = [[0, 0], [X_L, 0], [0, Y_L], [X_L, Y_L]].map(function (p) { return d.f(p[0], p[1]); });
+    d.min = Math.min.apply(null, v); d.max = Math.max.apply(null, v);
+  });
+  var T_BEAM = 0.4, T_TRACK = 0.5, T_DRIFT = 1.0, HOLD = 2.0, FADE = 0.35;
+  // ROOT kBird (parula-like) palette
+  var PARULA = [[53, 42, 135], [15, 92, 221], [18, 125, 216], [7, 156, 207], [21, 177, 180],
+                [89, 189, 140], [165, 190, 107], [225, 185, 82], [252, 206, 46], [249, 251, 14]];
+
+  var PALETTES = {
+    light: {chamber: "#f3f6fa", frame: "#8a97a8", strip: "rgba(120,135,155,0.18)", label: "#55606b",
+            text: "#2c3640", beam: "#e0a000", alpha: "#d9480f", carbon: "#2563eb", panel: "#ffffff", panelLine: "#b8c2ce"},
+    dark: {chamber: "#161d27", frame: "#6c7a8c", strip: "rgba(170,185,205,0.14)", label: "#9aa5b0",
+           text: "#dce3ea", beam: "#ffc233", alpha: "#ff8a4c", carbon: "#6ea8ff", panel: "#ffffff", panelLine: "#4a5562"}
+  };
+  function isDark() {
+    var t = document.documentElement.getAttribute("data-bs-theme");
+    if (t) return t === "dark";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  var C = isDark() ? PALETTES.dark : PALETTES.light;
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function gauss() {
+    var u = 1 - Math.random(), v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(TWO_PI * v);
+  }
+  function iso() {
+    var z = rnd(-1, 1), p = rnd(0, TWO_PI), s = Math.sqrt(1 - z * z);
+    return [s * Math.cos(p), s * Math.sin(p), z];
+  }
+  function dipole() {                 // E1: sin^2 of the angle to the beam (x)
+    for (;;) { var d = iso(); if (Math.random() < 1 - d[0] * d[0]) return d; }
+  }
+  function norm(a) { var l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function rotAround(d, th, ph) {     // direction at angle th from d, azimuth ph
+    var a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], e1 = norm(cross(d, a)), e2 = cross(d, e1);
+    var s = Math.sin(th), c = Math.cos(th);
+    return norm([0, 1, 2].map(function (i) { return d[i] * c + (e1[i] * Math.cos(ph) + e2[i] * Math.sin(ph)) * s; }));
+  }
+  // ranges in CO2 (cm), roughly: at 1 atm 0.6 cm for a 1.4 MeV alpha, 0.25 cm for a 1.47 MeV 12C;
+  // scaled with the gas pressure of the event (mbar)
+  var mbar = 130;
+  function rangeAlpha(E) { return 0.6 * Math.pow(E / 1.4, 1.55) * 1013 / mbar; }
+  function rangeCarbon(E) { return 0.25 * Math.pow(E / 1.47, 1.2) * 1013 / mbar; }
+
+  // ---- events ----
+  function track(ev, kind, d, len) {
+    var pts = [], v = ev.v, step = 0.05;
+    for (var s = 0; s <= len; s += step) {
+      var p = [v[0] + d[0] * s, v[1] + d[1] * s, v[2] + d[2] * s];
+      if (p[0] < 0 || p[0] > X_L || p[1] < 0 || p[1] > Y_L || p[2] < 0 || p[2] > Z_L) break;
+      var q = (kind === "C" ? 2.2 : 1) * (1 + 3 * Math.exp(-(len - s) / (0.12 * len)));   // Bragg peak
+      pts.push({x: p[0], y: p[1], z: p[2], q: q, s: s});
+    }
+    ev.tracks.push({kind: kind, pts: pts, len: len});
+  }
+  var EVENTS = [
+    function (ev) {                                  // 16O(g,a)12C, threshold 7.162 MeV
+      var Eg = rnd(11.5, 13.9), E = Eg - 7.162, d = dipole();
+      ev.name = [["¹⁶O(γ,α)¹²C", 0]]; ev.eg = Eg; ev.mbar = mbar = 250;
+      track(ev, "a", d, rangeAlpha(0.75 * E));
+      track(ev, "C", [-d[0], -d[1], -d[2]], rangeCarbon(0.25 * E));
+    },
+    function (ev) {                                  // 12C(g,3a) via 8Be + a, threshold 7.275 MeV
+      var Eg = rnd(9.8, 11.5), E = Eg - 7.275, d = iso(), E8 = E / 3;
+      ev.name = [["¹²C(γ,3α) via ⁸Be + α", 0]]; ev.eg = Eg; ev.mbar = mbar = 130;
+      track(ev, "a", d, rangeAlpha(2 * E / 3));
+      var back = [-d[0], -d[1], -d[2]], half = Math.asin(Math.min(0.9, Math.sqrt(0.092 / E8))), ph = rnd(0, TWO_PI);
+      track(ev, "a", rotAround(back, half, ph), rangeAlpha(E8 / 2 + 0.046));
+      track(ev, "a", rotAround(back, half, ph + Math.PI), rangeAlpha(E8 / 2 + 0.046));
+    },
+    function (ev) {                                  // 12C(g,3a) direct breakup
+      var Eg = rnd(11.0, 13.5), E = Eg - 7.275, n = iso(), a = norm(cross(n, [0.3, 0.5, 0.8]));
+      ev.name = [["¹²C(γ,3α) direct breakup", 0]]; ev.eg = Eg; ev.mbar = mbar = 130;
+      var b = cross(n, a), ph0 = rnd(0, TWO_PI);
+      for (var i = 0; i < 3; i++) {
+        var ph = ph0 + i * TWO_PI / 3 + 0.25 * gauss();
+        var d = norm([0, 1, 2].map(function (k) { return a[k] * Math.cos(ph) + b[k] * Math.sin(ph) + 0.15 * gauss(); }));
+        track(ev, "a", d, rangeAlpha(E / 3 * rnd(0.8, 1.2)));
+      }
+    }
+  ];
+  var order = [], pos = 0;
+  function nextEvent() {
+    if (pos >= order.length) {
+      var last = order[order.length - 1];
+      order = EVENTS.map(function (e, i) { return i; });
+      for (var i = order.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t;
+      }
+      if (order[0] === last) order.push(order.shift());
+      pos = 0;
+    }
+    var ev = {v: [rnd(6, 27), Y_L / 2 + 0.3 * gauss(), Z_L / 2 + 0.3 * gauss()], tracks: []};
+    EVENTS[order[pos++]](ev);
+    ev.panels = null;
+    return ev;
+  }
+
+  // ---- layout ----
+  var W = 0, dpr = 1, K = 1, TX = 0, TY = 0, P = {w: 0, h: 0, y: 0, gap: 0}, staticLayer = null;
+  function SX(x) { return TX + x * K; }
+  function SY(y) { return TY + (Y_L - y) * K; }
+  function fontPx(scale, min) { return Math.max(min || 9, Math.round(W * scale)) * dpr; }
+  function panelX(i) { return TX + i * (P.w + P.gap); }
+
+  function parula(f) {
+    var x = Math.max(0, Math.min(1, f)) * (PARULA.length - 1), i = Math.min(PARULA.length - 2, Math.floor(x)), t = x - i;
+    return [0, 1, 2].map(function (k) { return Math.round(PARULA[i][k] + t * (PARULA[i + 1][k] - PARULA[i][k])); });
+  }
+
+  function drawStatic() {
+    staticLayer = document.createElement("canvas");
+    staticLayer.width = canvas.width; staticLayer.height = canvas.height;
+    var c = staticLayer.getContext("2d");
+    // chamber, with every 10th strip of each direction
+    c.fillStyle = C.chamber; c.fillRect(SX(0), SY(Y_L), X_L * K, Y_L * K);
+    c.save(); c.beginPath(); c.rect(SX(0), SY(Y_L), X_L * K, Y_L * K); c.clip();
+    c.strokeStyle = C.strip; c.lineWidth = Math.max(0.5, 0.6 * dpr);
+    [0, 60, -60].forEach(function (deg) {         // strip lines: perpendicular to the measured direction
+      var a = deg * Math.PI / 180, dx = Math.sin(a), dy = Math.cos(a), nx = Math.cos(a), ny = -Math.sin(a);
+      for (var k = -40; k <= 40; k++) {
+        var cx = X_L / 2 + nx * k * 10 * PITCH, cy = Y_L / 2 + ny * k * 10 * PITCH;
+        c.beginPath(); c.moveTo(SX(cx - dx * 40), SY(cy - dy * 40)); c.lineTo(SX(cx + dx * 40), SY(cy + dy * 40)); c.stroke();
+      }
+    });
+    c.restore();
+    c.strokeStyle = C.frame; c.lineWidth = 1.2 * dpr; c.strokeRect(SX(0), SY(Y_L), X_L * K, Y_L * K);
+    // beam axis
+    c.strokeStyle = C.beam; c.globalAlpha = 0.35; c.setLineDash([4 * dpr, 4 * dpr]);
+    c.beginPath(); c.moveTo(SX(-1.2), SY(Y_L / 2)); c.lineTo(SX(X_L + 0.5), SY(Y_L / 2)); c.stroke();
+    c.setLineDash([]); c.globalAlpha = 1;
+    // labels and scale
+    c.fillStyle = C.label; c.font = fontPx(0.022) + "px system-ui, sans-serif";
+    c.textAlign = "right"; c.textBaseline = "bottom";
+    c.fillText("33.2 cm × 20 cm · drift 19.6 cm", SX(X_L), SY(Y_L) - 3 * dpr);
+    var y0 = SY(0) + 12 * dpr, x1 = SX(X_L), x0 = x1 - 5 * K;
+    c.strokeStyle = C.label; c.lineWidth = 1.5 * dpr;
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y0); c.stroke();
+    c.textBaseline = "top"; c.fillText("5 cm", x1, y0 + 2 * dpr);
+    // projection panels
+    DIRS.forEach(function (d, i) {
+      var x = panelX(i);
+      c.fillStyle = C.panel; c.fillRect(x, P.y, P.w, P.h);
+      c.strokeStyle = C.panelLine; c.lineWidth = dpr; c.strokeRect(x, P.y, P.w, P.h);
+      c.fillStyle = C.label; c.textAlign = "left"; c.textBaseline = "bottom";
+      c.font = "600 " + fontPx(0.024) + "px system-ui, sans-serif";
+      c.fillText(d.name + " strips × time", x, P.y - 2 * dpr);
+    });
+  }
+
+  // projections: charge on strip x time-cell rasters (pixel resolution of each panel), blurred
+  function makePanels(ev) {
+    var pw = Math.round(P.w), ph = Math.round(P.h);
+    ev.panels = DIRS.map(function (d) {
+      var g = new Float32Array(pw * ph), i, j;
+      ev.tracks.forEach(function (t) {
+        t.pts.forEach(function (p) {
+          var u = Math.floor((d.f(p.x, p.y) - d.min) / (d.max - d.min) * pw), r = Math.floor(p.z / Z_L * ph);
+          if (u >= 0 && u < pw && r >= 0 && r < ph) g[r * pw + u] += p.q;
+        });
+      });
+      var b = new Float32Array(pw * ph), rad = Math.max(1, Math.round(1.6 * dpr));
+      for (j = 0; j < ph; j++) for (i = 0; i < pw; i++) {
+        var acc = 0, n = 0;
+        for (var dj = -rad; dj <= rad; dj++) for (var di = -rad; di <= rad; di++) {
+          var jj = j + dj, ii = i + di;
+          if (jj >= 0 && jj < ph && ii >= 0 && ii < pw) { acc += g[jj * pw + ii]; n++; }
+        }
+        b[j * pw + i] = acc / n;
+      }
+      var max = 0; for (i = 0; i < b.length; i++) max = Math.max(max, b[i]);
+      var img = ctx.createImageData(pw, ph), D = img.data;
+      for (i = 0; i < b.length; i++) {
+        var f = b[i] / (max || 1);
+        if (f < 0.04) { D[i * 4 + 3] = 0; continue; }
+        var col = parula(Math.pow(f, 0.6));
+        D[i * 4] = col[0]; D[i * 4 + 1] = col[1]; D[i * 4 + 2] = col[2]; D[i * 4 + 3] = 255;
+      }
+      var l = document.createElement("canvas"); l.width = pw; l.height = ph;
+      l.getContext("2d").putImageData(img, 0, 0);
+      return l;
+    });
+    ev.pw = pw;
+  }
+
+  function rich(pieces, x, y, size) {
+    pieces.forEach(function (p) {
+      ctx.font = "600 " + size + "px system-ui, sans-serif";
+      ctx.fillText(p[0], x, y); x += ctx.measureText(p[0]).width;
+    });
+  }
+
+  function draw(ev, t, alpha) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+    if (ev) {
+      if (!ev.panels || ev.pw !== Math.round(P.w)) makePanels(ev);
+      ctx.globalAlpha = alpha; ctx.lineCap = "round";
+      var lw = Math.max(1, W / 300) * dpr;
+      // gamma beam: wavy line up to the vertex
+      var bf = Math.min(1, t / T_BEAM), xs = -1.2, xe = xs + (ev.v[0] - xs) * bf;
+      ctx.strokeStyle = C.beam; ctx.lineWidth = 1.6 * lw; ctx.beginPath();
+      for (var x = xs; x <= xe; x += 0.1) {
+        var yy = SY(ev.v[1]) + Math.sin(x * 4) * 2.5 * dpr;
+        if (x === xs) ctx.moveTo(SX(x), yy); else ctx.lineTo(SX(x), yy);
+      }
+      ctx.stroke();
+      ctx.fillStyle = C.beam; ctx.font = "italic " + fontPx(0.035, 11) + "px serif";
+      ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillText("γ", SX(-1.2), SY(ev.v[1]) - 4 * dpr);
+      // tracks (top view), growing; width follows the charge (Bragg peak)
+      var tf = Math.max(0, Math.min(1, (t - T_BEAM) / T_TRACK));
+      if (tf > 0) {
+        ev.tracks.forEach(function (tr) {
+          ctx.strokeStyle = tr.kind === "C" ? C.carbon : C.alpha;
+          var n = Math.round(tr.pts.length * tf);
+          for (var i = 1; i < n; i++) {
+            var a = tr.pts[i - 1], b = tr.pts[i];
+            ctx.lineWidth = lw * (0.9 + 0.55 * b.q);
+            ctx.beginPath(); ctx.moveTo(SX(a.x), SY(a.y)); ctx.lineTo(SX(b.x), SY(b.y)); ctx.stroke();
+          }
+        });
+        ctx.fillStyle = C.text; ctx.beginPath(); ctx.arc(SX(ev.v[0]), SY(ev.v[1]), 2 * dpr, 0, TWO_PI); ctx.fill();
+      }
+      // projections, revealed in drift-time order
+      var df = Math.max(0, Math.min(1, (t - T_BEAM - T_TRACK) / T_DRIFT));
+      if (df > 0) {
+        var rows = Math.round(P.h * df);
+        ev.panels.forEach(function (l, i) {
+          if (rows > 0) ctx.drawImage(l, 0, 0, l.width, Math.min(l.height, rows), panelX(i), P.y, l.width, Math.min(l.height, rows));
+        });
+      }
+      // caption
+      ctx.globalAlpha = Math.min(1, alpha * 1.5);
+      var y0 = canvas.height - 6 * dpr;
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = C.label;
+      ctx.font = fontPx(0.022) + "px system-ui, sans-serif";
+      ctx.fillText("Eγ = " + ev.eg.toFixed(1) + " MeV · CO₂ " + ev.mbar + " mbar · simulated event", TX, y0);
+      ctx.fillStyle = C.text; rich(ev.name, TX, y0 - fontPx(0.03), fontPx(0.03, 11));
+    }
+    // experiment name (same size, 16 px, in all the displays)
+    var NAME_PX = 16, yb = 5 * dpr + NAME_PX * dpr * 0.9;
+    ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = C.text; ctx.font = "700 " + NAME_PX * dpr + "px system-ui, sans-serif";
+    ctx.fillText("WarsawTPC", 6 * dpr, yb);
+  }
+
+  function legend() {
+    var el = document.getElementById("warsawtpc-event-legend");
+    if (!el) return;
+    var bar = PARULA.map(function (c) { return "rgb(" + c.join(",") + ")"; }).join(",");
+    var sw = function (c, s, label) {
+      return '<span class="text-nowrap me-3"><span style="color:' + c + '">' + s + "</span> " + label + "</span>";
+    };
+    el.innerHTML = [sw(C.beam, "∿", "γ beam"), sw(C.alpha, "━", "α"), sw(C.carbon, "━", "¹²C"),
+      '<span class="text-nowrap me-3">charge <span style="display:inline-block;width:60px;height:8px;vertical-align:middle;' +
+      'border-radius:2px;background:linear-gradient(90deg,' + bar + ')"></span></span>',
+      "<span>U, V, W strips at 60°, 1.5 mm pitch</span>"].join(" ");
+  }
+
+  function resize() {
+    var w = Math.round(canvas.clientWidth);
+    if (!w) return false;
+    dpr = window.devicePixelRatio || 1; W = w;
+    var cw = Math.round(w * dpr);
+    K = cw * 0.9 / (X_L + 1.6); TX = cw * 0.05 + 1.2 * K; TY = 30 * dpr;
+    P.gap = cw * 0.03; P.w = (X_L * K - 2 * P.gap) / 3; P.h = P.w * Z_L / (X_L * 0.95);
+    P.y = SY(0) + 40 * dpr;
+    var ch = P.y + P.h + 44 * dpr;
+    canvas.width = cw; canvas.height = Math.round(ch);
+    canvas.style.height = Math.round(ch / dpr) + "px";
+    drawStatic();
+    return true;
+  }
+  function setTheme() { C = isDark() ? PALETTES.dark : PALETTES.light; legend(); resize(); }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var ev = null, t0 = 0, TOTAL = T_BEAM + T_TRACK + T_DRIFT + HOLD;
+  resize(); legend();
+  window.addEventListener("resize", function () { if (resize() && reduceMotion && ev) draw(ev, TOTAL, 1); });
+  if (window.MutationObserver) {
+    new MutationObserver(function () { setTheme(); if (reduceMotion && ev) draw(ev, TOTAL, 1); })
+      .observe(document.documentElement, {attributes: true, attributeFilter: ["data-bs-theme"]});
+  }
+  if (reduceMotion) {
+    var still = function () { if (!W && !resize()) return; ev = nextEvent(); draw(ev, TOTAL, 1); };
+    still(); setInterval(still, 5000);
+    return;
+  }
+  function frame(now) {
+    if (!W && !resize()) { window.requestAnimationFrame(frame); return; }
+    if (!ev) { ev = nextEvent(); t0 = now; }
+    var t = (now - t0) / 1000;
+    if (t > TOTAL + FADE) { ev = nextEvent(); t0 = now; t = 0; }
+    var alpha = t > TOTAL ? Math.max(0, 1 - (t - TOTAL) / FADE) : 1;
+    draw(ev, t, alpha);
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+})();
+</script>

@@ -1,0 +1,351 @@
+{#- Animated Super-Kamiokande event display (included by assets/login.html; ConfigMap
+    jupyterhub-templates). The inner detector (33.8 m diameter, 36.2 m high) cut through along a
+    vertical plane, seen in perspective from the front at mid-height: back half of the wall, floor
+    and ceiling with their PMTs (display grid of 1.3 m; the real one is 70.7 cm). A neutrino comes
+    from above or below; Cherenkov photons (42 deg in water) of the outgoing particles are traced
+    to the cylinder, so the rings have their true shape on the wall, floor and ceiling. Muon: light
+    along the whole track, cone closing as it stops (sharp outer edge, filled ring). Electron:
+    shower with scattered particles (fuzzy ring). NC pi0: two photons convert away from the
+    vertex (two fuzzy rings). Hit PMTs coloured by charge. Simulated, illustrative events; still
+    pictures (a new one every 5 s) for prefers-reduced-motion. #}
+<figure class="sk-event mx-auto" style="width: 100%; max-width: 320px;">
+  <canvas id="sk-event-canvas" style="width: 100%; display: block; border-radius: 6px;" role="img"
+          aria-label="Animation of simulated neutrino interactions in the Super-Kamiokande detector, with Cherenkov rings on the detector wall"></canvas>
+  <figcaption class="text-muted mt-2" id="sk-event-legend" style="font-size: 0.75rem; line-height: 1.5;"></figcaption>
+</figure>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("sk-event-canvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var PI = Math.PI, TWO_PI = 2 * PI;
+
+  // ---- detector (metres) and display ----
+  var R = 16.9, H = 18.1;                 // inner detector radius, half height
+  var N_WATER = 1.33, CHER = Math.acos(1 / 1.34);   // Cherenkov angle ~42 deg
+  var CAM_D = 26;                         // camera distance from the axis (mid-height, looking along +y)
+  var STEP = 1.3;                         // PMT display grid
+  var LIGHT = 75;                         // display speed of light, m/s
+  var NU_TIME = 0.6, HOLD = 1.8, FADE = 0.35;
+  var COL = {
+    bg: "#08111c", wall: "#0e2131", floor: "#0b1a28", pmt: "#1d3346", rim: "#2c4a64",
+    cut: "#7d9bb5", label: "#8ea7bd", text: "#e8f0f6", nu: "#c9d6e2",
+    mu: "#ffae42", e: "#7fe3ff", gamma: "#fff07a", ray: "130,205,255"};
+
+  // ---- vectors ----
+  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function mul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+  function norm(a) { var l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function gauss() {
+    var u = 1 - Math.random(), v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(TWO_PI * v);
+  }
+  // direction at angle theta from d, azimuth phi around it
+  function cone(d, theta, phi) {
+    var a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    var e1 = norm(cross(d, a)), e2 = cross(d, e1);
+    var st = Math.sin(theta), ct = Math.cos(theta);
+    return norm([d[0] * ct + (e1[0] * Math.cos(phi) + e2[0] * Math.sin(phi)) * st,
+                 d[1] * ct + (e1[1] * Math.cos(phi) + e2[1] * Math.sin(phi)) * st,
+                 d[2] * ct + (e1[2] * Math.cos(phi) + e2[2] * Math.sin(phi)) * st]);
+  }
+  function smear(d, sigma) { return cone(d, Math.abs(gauss()) * sigma, rnd(0, TWO_PI)); }
+  function isotropic() {
+    var z = rnd(-1, 1), p = rnd(0, TWO_PI), s = Math.sqrt(1 - z * z);
+    return [s * Math.cos(p), s * Math.sin(p), z];
+  }
+  // first intersection of a ray from inside the tank with the wall or a cap
+  function surface(P, u) {
+    var a = u[0] * u[0] + u[1] * u[1], tw = Infinity, tc = Infinity;
+    if (a > 1e-9) {
+      var b = 2 * (P[0] * u[0] + P[1] * u[1]), c = P[0] * P[0] + P[1] * P[1] - R * R;
+      tw = (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
+    }
+    if (u[2] > 1e-9) tc = (H - P[2]) / u[2];
+    else if (u[2] < -1e-9) tc = (-H - P[2]) / u[2];
+    var t = Math.min(tw, tc);
+    return {t: t, q: add(P, mul(u, t)), wall: tw < tc};
+  }
+
+  // ---- PMTs on the visible (back, y >= 0) half ----
+  var pmts = [], NPHI = Math.round(PI * R / STEP), NZ = Math.round(2 * H / STEP), capIndex = {};
+  (function () {
+    var i, j;
+    for (i = 0; i <= NPHI; i++) {
+      var phi = i * PI / NPHI;
+      for (j = 0; j <= NZ; j++) pmts.push([R * Math.cos(phi), R * Math.sin(phi), -H + j * 2 * H / NZ]);
+    }
+    var n = Math.floor(R / STEP);
+    [-1, 1].forEach(function (c) {
+      for (i = -n; i <= n; i++) for (j = 0; j <= n; j++) {
+        var x = i * STEP, y = j * STEP;
+        if (x * x + y * y <= (R - 0.6) * (R - 0.6)) { capIndex[c + ":" + i + ":" + j] = pmts.length; pmts.push([x, y, c * H]); }
+      }
+    });
+  })();
+  function pmtAt(h) {
+    if (h.q[1] < 0) return undefined;                      // cut-away half
+    if (h.wall) {
+      var phi = Math.atan2(h.q[1], h.q[0]);
+      return Math.round(phi / (PI / NPHI)) * (NZ + 1) + Math.round((h.q[2] + H) / (2 * H / NZ));
+    }
+    return capIndex[(h.q[2] > 0 ? 1 : -1) + ":" + Math.round(h.q[0] / STEP) + ":" + Math.round(h.q[1] / STEP)];
+  }
+
+  // ---- events ----
+  // photons of one particle: muon (light along the track, cone closing at the end) or
+  // shower (electron / photon conversion: smeared directions)
+  function emit(ev, start, dir, len, kind, n, t0) {
+    var visible = 0;
+    for (var k = 0; k < n; k++) {
+      var s, axis = dir, theta;
+      if (kind === "mu") {
+        s = rnd(0, len);
+        theta = s < 0.75 * len ? CHER : CHER * Math.sqrt(Math.max(0, (len - s) / (0.25 * len)));
+        theta += 0.008 * gauss();
+      } else {
+        s = Math.min(len, -len / 3 * Math.log(1 - 0.95 * Math.random()));
+        axis = smear(dir, 0.3);
+        theta = CHER + 0.1 * gauss();
+      }
+      var u = Math.random() < (kind === "mu" ? 0.015 : 0.035) ? isotropic() : cone(axis, theta, rnd(0, TWO_PI));
+      var P = add(start, mul(dir, s)), h = surface(P, u), idx = pmtAt(h);
+      if (idx === undefined) continue;
+      visible++;
+      var hit = ev.hits[idx] || (ev.hits[idx] = {i: idx, q: 0, t: Infinity});
+      hit.q += 1; hit.t = Math.min(hit.t, t0 + s + N_WATER * h.t);
+    }
+    for (var r = 0; r < 20; r++) {           // a few generators of the light cone, for the picture
+      var ur = cone(dir, CHER, r * TWO_PI / 20);
+      ev.rays.push({p: start, u: ur, len: surface(start, ur).t, t0: t0});
+    }
+    return visible / n;
+  }
+  function shower(ev, start, dir, t0, n) {
+    var len = 2.6;
+    ev.tracks.push({a: start, u: dir, len: len, t0: t0, kind: "e", w: 2.2});
+    for (var b = 0; b < 5; b++) {            // shower branches
+      var s = rnd(0.3, 1.8);
+      ev.tracks.push({a: add(start, mul(dir, s)), u: smear(dir, 0.35), len: rnd(0.5, 1.3), t0: t0 + s, kind: "e", w: 1});
+    }
+    return emit(ev, start, dir, len, "e", n, t0);
+  }
+  function inside(p, margin) { return Math.hypot(p[0], p[1]) < R - margin && Math.abs(p[2]) < H - margin; }
+
+  var TYPES = [
+    {name: [["ν", 0], ["μ", 1], [" CC: μ → sharp ring", 0]], kind: "mu"},
+    {name: [["ν", 0], ["e", 1], [" CC: e → fuzzy ring", 0]], kind: "e"},
+    {name: [["NC π⁰ → γγ: two fuzzy rings", 0]], kind: "pi0"}];
+  var lastKind = null;
+  function makeEvent() {
+    var type;
+    do { type = TYPES[Math.floor(Math.random() * TYPES.length)]; } while (type.kind === lastKind);
+    lastKind = type.kind;
+    var up = Math.random() < 0.5, best = null;
+    for (var attempt = 0; attempt < 15; attempt++) {
+      var V = [rnd(-8, 8), rnd(-3, 5), rnd(-9, 9)];
+      var d = norm([rnd(-0.6, 0.6), rnd(0.3, 0.9), (up ? 1 : -1) * rnd(0.15, 1.3)]);
+      var ev = {type: type, up: up, V: V, hits: {}, rays: [], tracks: [], frac: 0};
+      var nu = norm([0.5 * d[0] + 0.2 * gauss(), 0.5 * d[1] + 0.2 * gauss(), (up ? 1 : -1) * rnd(0.9, 1.5)]);
+      ev.nuStart = add(V, mul(nu, -(H + 7 - (up ? -V[2] : V[2])) / Math.abs(nu[2])));
+      if (type.kind === "mu") {
+        var len = Math.min(rnd(6, 13), 0.75 * surface(V, d).t);
+        ev.tracks.push({a: V, u: d, len: len, t0: 0, kind: "mu", w: 2.6});
+        ev.frac = emit(ev, V, d, len, "mu", 4500, 0);
+      } else if (type.kind === "e") {
+        ev.frac = shower(ev, V, d, 0, 4000);
+      } else {
+        var open = rnd(0.9, 1.3), phi = rnd(0, TWO_PI), f = 0;
+        for (var g = 0; g < 2; g++) {
+          var dg = cone(d, open / 2, phi + g * PI), conv = rnd(0.8, 2.2), c = add(V, mul(dg, conv));
+          if (!inside(c, 1)) { f = -1; break; }
+          ev.tracks.push({a: V, u: dg, len: conv, t0: 0, kind: "gamma", w: 1.4});
+          f += shower(ev, c, dg, conv, 2600) / 2;
+        }
+        ev.frac = f;
+      }
+      if (!best || ev.frac > best.frac) best = ev;
+      if (ev.frac > 0.65) break;
+    }
+    ev = best;
+    // dark noise
+    for (var k = 0; k < 35; k++) {
+      var i = Math.floor(Math.random() * pmts.length);
+      if (!ev.hits[i]) ev.hits[i] = {i: i, q: rnd(0.3, 1.2), t: rnd(0, 55)};
+    }
+    var list = Object.keys(ev.hits).map(function (key) { return ev.hits[key]; });
+    var qs = list.map(function (h) { return h.q; }).sort(function (a, b) { return a - b; });
+    ev.qRef = qs[Math.floor(0.97 * (qs.length - 1))] || 1;
+    ev.tMax = 0;
+    list.forEach(function (h) { if (h.q >= 2) ev.tMax = Math.max(ev.tMax, h.t); });
+    list.sort(function (a, b) { return pmts[b.i][1] - pmts[a.i][1]; });     // far first
+    ev.list = list;
+    return ev;
+  }
+
+  // ---- drawing ----
+  var W = 0, HC = 0, F = 1, CX = 0, CY = 0, dpr = 1, staticLayer = null;
+  function proj(p) { var d = p[1] + CAM_D; return [CX + F * p[0] / d, CY - F * p[2] / d, F / d]; }
+  function px(s) { return s * dpr; }
+  function poly(c, pts) {
+    c.beginPath();
+    pts.forEach(function (p, i) { var s = proj(p); if (i) c.lineTo(s[0], s[1]); else c.moveTo(s[0], s[1]); });
+  }
+  function rim(z, from, to) {
+    var pts = [], n = 60;
+    for (var i = 0; i <= n; i++) { var a = from + (to - from) * i / n; pts.push([R * Math.cos(a), R * Math.sin(a), z]); }
+    return pts;
+  }
+  function drawStatic() {
+    staticLayer = document.createElement("canvas");
+    staticLayer.width = canvas.width; staticLayer.height = canvas.height;
+    var c = staticLayer.getContext("2d");
+    c.fillStyle = COL.bg; c.fillRect(0, 0, canvas.width, canvas.height);
+    // back wall, floor and ceiling
+    poly(c, rim(H, 0, PI).concat(rim(-H, PI, 0))); c.closePath(); c.fillStyle = COL.wall; c.fill();
+    [-H, H].forEach(function (z) {
+      poly(c, rim(z, 0, PI)); c.closePath(); c.fillStyle = COL.floor; c.fill();
+    });
+    // PMTs
+    c.fillStyle = COL.pmt;
+    pmts.forEach(function (p) {
+      var s = proj(p); c.beginPath(); c.arc(s[0], s[1], 0.28 * STEP * s[2], 0, TWO_PI); c.fill();
+    });
+    // rims and the cut
+    c.lineWidth = px(1); c.strokeStyle = COL.rim;
+    [-H, H].forEach(function (z) { poly(c, rim(z, 0, PI)); c.stroke(); });
+    c.strokeStyle = COL.cut; c.lineWidth = px(1.3);
+    poly(c, [[-R, 0, H], [R, 0, H], [R, 0, -H], [-R, 0, -H]]); c.closePath(); c.stroke();
+    // dimensions
+    c.fillStyle = COL.label; c.font = Math.max(9, Math.round(W * 0.03)) * dpr + "px system-ui, sans-serif";
+    c.textAlign = "right"; c.textBaseline = "bottom";     // top right: the name is top left
+    var b = proj([R, 0, H]); c.fillText("⌀ 33.8 m", b[0], b[1] - px(3));
+    var r = proj([-R, 0, 0]);
+    c.save(); c.translate(r[0] - px(3), r[1]); c.rotate(-PI / 2); c.textBaseline = "bottom";
+    c.fillText("36.2 m", 0, 0); c.restore();
+  }
+  function charge(x) {                     // blue -> cyan -> green -> yellow -> red
+    return "hsl(" + Math.round(235 - 235 * x) + ",95%," + Math.round(52 + 8 * x) + "%)";
+  }
+  function segment(a, b, color, width, dash) {
+    var s = proj(a), e = proj(b);
+    ctx.strokeStyle = color; ctx.lineWidth = px(width); ctx.setLineDash(dash || []);
+    ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(e[0], e[1]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function rich(pieces, x, y, size) {
+    pieces.forEach(function (p) {
+      var sz = p[1] ? size * 0.7 : size;
+      ctx.font = "600 " + sz + "px system-ui, sans-serif";
+      ctx.fillText(p[0], x, y + (p[1] ? size * 0.22 : 0));
+      x += ctx.measureText(p[0]).width;
+    });
+  }
+
+  function draw(ev, t, alpha) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+    if (!ev) return;
+    ctx.globalAlpha = alpha; ctx.lineCap = "round";
+    var front = (t - NU_TIME) * LIGHT;
+    // hit PMTs
+    ev.list.forEach(function (h) {
+      if (h.t > front) return;
+      var s = proj(pmts[h.i]), x = Math.sqrt(Math.min(1, h.q / ev.qRef));
+      ctx.fillStyle = charge(x);
+      ctx.beginPath(); ctx.arc(s[0], s[1], STEP * s[2] * (0.14 + 0.36 * x), 0, TWO_PI); ctx.fill();
+    });
+    // Cherenkov cone, while the light travels
+    if (front > 0) {
+      var ra = front < ev.tMax ? 0.35 : 0.35 * (1 - (front - ev.tMax) / (0.5 * LIGHT));
+      if (ra > 0) {
+        ev.rays.forEach(function (r) {
+          var l = Math.min(r.len, (front - r.t0) / N_WATER);
+          if (l > 0) segment(r.p, add(r.p, mul(r.u, l)), "rgba(" + COL.ray + "," + ra.toFixed(2) + ")", 1);
+        });
+      }
+    }
+    // neutrino
+    var nf = Math.min(1, t / NU_TIME), nuEnd = add(ev.nuStart, mul(add(ev.V, mul(ev.nuStart, -1)), nf));
+    segment(ev.nuStart, nuEnd, COL.nu, 1.4, [px(5), px(4)]);
+    // label at the point where the neutrino line enters the picture (above the caption)
+    var ns = proj(ev.nuStart), nv = proj(ev.V), yl = Math.min(Math.max(ns[1], px(12)), 0.95 * canvas.width);
+    var xl = ns[0] + (nv[0] - ns[0]) * (yl - ns[1]) / ((nv[1] - ns[1]) || 1);
+    ctx.fillStyle = COL.nu; ctx.font = "italic " + Math.max(11, Math.round(W * 0.045)) * dpr + "px serif";
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText("ν", Math.min(canvas.width - px(14), Math.max(px(4), xl + px(6))), yl);
+    // particles
+    ev.tracks.forEach(function (tr) {
+      var l = Math.min(tr.len, front - tr.t0);
+      if (l <= 0) return;
+      var col = tr.kind === "mu" ? COL.mu : tr.kind === "e" ? COL.e : COL.gamma;
+      segment(tr.a, add(tr.a, mul(tr.u, l)), col, tr.w, tr.kind === "gamma" ? [px(3), px(3)] : null);
+    });
+    if (front > -LIGHT * 0.05) {
+      var v = proj(ev.V); ctx.fillStyle = COL.text;
+      ctx.beginPath(); ctx.arc(v[0], v[1], px(2.2), 0, TWO_PI); ctx.fill();
+    }
+    // caption
+    var size = Math.max(10, Math.round(W * 0.038)) * dpr, x0 = px(8), y0 = canvas.height - px(8);
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = COL.label;
+    ctx.font = Math.round(size * 0.8) + "px system-ui, sans-serif";
+    ctx.fillText((ev.up ? "upward-going" : "downward-going") + " · simulated event", x0, y0);
+    ctx.fillStyle = COL.text;
+    rich(ev.type.name, x0, y0 - size * 1.15, size);
+    // experiment name (same size, 16 px, in all the displays)
+    var NAME_PX = 16;
+    ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = COL.text; ctx.font = "700 " + NAME_PX * dpr + "px system-ui, sans-serif";
+    ctx.fillText("Super-Kamiokande", 6 * dpr, 5 * dpr);
+    ctx.globalAlpha = 1;
+  }
+
+  function legend() {
+    var el = document.getElementById("sk-event-legend");
+    if (!el) return;
+    var sw = function (c, s, label) {
+      return '<span class="text-nowrap me-3"><span style="color:' + c + '">' + s + "</span> " + label + "</span>";
+    };
+    el.innerHTML = [sw("#8a9bab", "┄", "ν"), sw(COL.mu, "━", "muon"),
+      sw("#2bb3d6", "━", "e shower"), sw("#d4b400", "┄", "γ"),
+      sw("#4fa8e0", "╱", "Cherenkov light"),
+      '<span class="text-nowrap">hit PMT charge <span style="display:inline-block;width:56px;height:8px;' +
+      'vertical-align:middle;border-radius:2px;background:linear-gradient(90deg,' +
+      [0, 0.25, 0.5, 0.75, 1].map(charge).join(",") + ')"></span></span>'].join(" ");
+  }
+
+  function resize() {
+    var w = Math.round(canvas.clientWidth);
+    if (!w) return;
+    dpr = window.devicePixelRatio || 1; W = w;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(w * 1.12 * dpr);
+    canvas.style.height = Math.round(w * 1.12) + "px";
+    F = 0.42 * canvas.width * CAM_D / R;
+    CX = canvas.width / 2; CY = 0.52 * canvas.width;
+    drawStatic();
+  }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var ev = null, t0 = 0;
+  resize(); legend();
+  window.addEventListener("resize", function () { resize(); if (reduceMotion) draw(ev, Infinity, 1); });
+  if (reduceMotion) {
+    var still = function () { ev = makeEvent(); draw(ev, 1e9, 1); };
+    still(); setInterval(still, 5000);
+    return;
+  }
+  function frame(now) {
+    if (!staticLayer || !W) resize();
+    if (!ev) { ev = makeEvent(); t0 = now; }
+    var t = (now - t0) / 1000, tRing = NU_TIME + ev.tMax / LIGHT;
+    if (t > tRing + HOLD + FADE) { ev = makeEvent(); t0 = now; t = 0; tRing = NU_TIME + ev.tMax / LIGHT; }
+    var alpha = t > tRing + HOLD ? Math.max(0, 1 - (t - tRing - HOLD) / FADE) : 1;
+    if (staticLayer && W) draw(ev, t, alpha);
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+})();
+</script>
