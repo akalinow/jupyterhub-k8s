@@ -51,6 +51,11 @@ spec:
     - ReadOnlyMany
   volumeMode: Filesystem
   persistentVolumeReclaimPolicy: Retain
+  # nosharecache: every pod gets its own NFS connection. Without it, a new pod reuses the
+  # node's existing one, and after a server-side change of the export (stale file handle) no
+  # pod can start until every pod using the old connection is gone.
+  mountOptions:
+    - nosharecache
   nfs:
     server: 10.4.5.4
     path: /export/cms
