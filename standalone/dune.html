@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DUNE event display</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #212529; }
+  html[data-bs-theme="dark"] body { color: #dee2e6; }
+  figure { margin: 0; }
+  /* the display is laid out at its design width; narrower frames scale it down (script below) */
+  figure { width: 400px !important; max-width: none !important; margin: 0 auto !important; }
+  /* the Bootstrap classes the animation uses */
+  .mx-auto { margin-left: auto !important; margin-right: auto !important; }
+  .mt-2 { margin-top: .5rem !important; }
+  .me-3 { margin-right: 1rem !important; }
+  .text-nowrap { white-space: nowrap !important; }
+  .text-muted { color: #6c757d !important; }
+  html[data-bs-theme="dark"] .text-muted { color: #adb5bd !important; }
+</style>
+<script>
+  // theme from the URL: ?theme=light (default), dark or auto (the visitor's system setting)
+  (function () {
+    var m = /[?&]theme=(light|dark|auto)\b/.exec(location.search), t = m ? m[1] : "light";
+    if (t === "auto") document.documentElement.removeAttribute("data-bs-theme");
+    else document.documentElement.setAttribute("data-bs-theme", t);
+  })();
+</script>
+</head>
+<body>
+<figure class="dune-event mx-auto" style="width: 100%; max-width: 400px;">
+  <canvas id="dune-event-canvas" style="width: 100%; display: block; border-radius: 6px;" role="img"
+          aria-label="Animation of simulated particle interactions in a DUNE liquid-argon TPC, collection-plane view"></canvas>
+  <figcaption class="text-muted mt-2" id="dune-event-legend" style="font-size: 0.75rem; line-height: 1.5;"></figcaption>
+</figure>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("dune-event-canvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var TWO_PI = 2 * Math.PI;
+
+  var Z_L = 6.9, X_L = 3.6;            // wires along the beam (3 APAs x 2.3 m), drift distance
+  var STEP = 0.005;                    // simulation step, m (wire pitch is 5 mm)
+  var REVEAL = 1.3, HOLD = 2.6, FADE = 0.4;
+  var BG = [8, 78, 160];
+  // heat map: value (1 = minimum-ionizing track) -> colour
+  var STOPS = [[0, BG], [0.18, [20, 110, 185]], [0.55, [40, 185, 205]], [1.0, [120, 215, 140]],
+               [1.7, [240, 225, 60]], [3.2, [235, 70, 25]], [5.5, [190, 0, 0]], [9, [105, 0, 0]]];
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function gauss() {
+    var u = 1 - Math.random(), v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(TWO_PI * v);
+  }
+  function expo(mean) { return -mean * Math.log(1 - Math.random()); }
+  function side() { return Math.random() < 0.5 ? 1 : -1; }
+
+  // ---- charge deposition on the wire x time grid ----
+  var GW = 0, GH = 0, grid = null, budget = 0, dpr = 1, W = 0;
+  function dep(z, x, q) {
+    var c = Math.floor(z / Z_L * GW), r = Math.floor(x / X_L * GH);
+    if (c < 0 || c >= GW || r < 0 || r >= GH) return;
+    grid[r * GW + c] += q;
+  }
+  function inside(z, x) { return z >= 0 && z < Z_L && x >= 0 && x < X_L; }
+  function blip(z, x, q) {                       // small cluster (Compton electron, nuclear de-excitation)
+    var n = 2 + Math.floor(Math.random() * 4), a = rnd(0, TWO_PI);
+    for (var i = 0; i < n; i++) { dep(z, x, q * rnd(0.6, 1.2)); z += STEP * Math.cos(a); x += STEP * Math.sin(a); a += gauss() * 0.8; }
+  }
+  // charged particle: walk with multiple scattering, dE/dx from qf(s), optional delta rays
+  function walk(z, x, a, len, qf, scat, delta) {
+    var s = 0, sq = Math.sqrt(STEP);
+    while (s < len) {
+      if (--budget < 0) break;
+      a += gauss() * scat * sq;
+      z += STEP * Math.cos(a); x += STEP * Math.sin(a); s += STEP;
+      if (!inside(z, x)) return {z: z, x: x, a: a, out: true};
+      var q = (typeof qf === "function" ? qf(s) : qf) * (STEP / 0.01);
+      q *= 0.85 + 0.3 * Math.random();
+      if (Math.random() < 0.02) q *= 2.5;                         // Landau tail
+      dep(z, x, q);
+      if (delta && Math.random() < 0.5 * STEP) lowE(z, x, a + side() * rnd(0.5, 1.3), rnd(3, 25));
+    }
+    return {z: z, x: x, a: a, out: false};
+  }
+  // low-energy electron (MeV): range E/2.1 MeV/cm, curly
+  function lowE(z, x, a, E) {
+    var end = walk(z, x, a, E / 210, 1.25, 5, false);
+    if (E > 12 && !end.out && Math.random() < 0.6) {
+      var b = end.a + gauss() * 0.6, d = rnd(0.05, 0.25);
+      if (inside(end.z + d * Math.cos(b), end.x + d * Math.sin(b))) blip(end.z + d * Math.cos(b), end.x + d * Math.sin(b), 2.5);
+    }
+    return end;
+  }
+  // electromagnetic cascade (E in GeV): electrons radiate every ~X0 (14 cm), photons convert after ~9/7 X0
+  function shower(z, x, a, E, type) {
+    var stack = [{t: type || "e", z: z, x: x, a: a, E: E}], n = 0;
+    while (stack.length && n++ < 900 && budget > 0) {
+      var p = stack.pop();
+      if (p.t === "e") {
+        if (p.E < 0.025) { lowE(p.z, p.x, p.a, p.E * 1000); continue; }
+        var end = walk(p.z, p.x, p.a, expo(0.12), 1.0, Math.min(4, 0.02 / p.E), false);
+        if (end.out) continue;
+        var f = rnd(0.1, 0.6);
+        stack.push({t: "g", z: end.z, x: end.x, a: end.a + gauss() * 0.04, E: f * p.E});
+        stack.push({t: "e", z: end.z, x: end.x, a: end.a + gauss() * Math.min(0.5, 0.01 / p.E), E: (1 - f) * p.E});
+      } else {
+        if (p.E < 0.002) continue;
+        var g = expo(0.18), gz = p.z + g * Math.cos(p.a), gx = p.x + g * Math.sin(p.a);
+        if (!inside(gz, gx)) continue;
+        if (p.E < 0.015) { blip(gz, gx, 2.5); continue; }        // Compton scatter
+        var k = rnd(0.2, 0.8), o = Math.min(0.3, 0.004 / p.E);
+        stack.push({t: "e", z: gz, x: gx, a: p.a + o * gauss(), E: k * p.E});
+        stack.push({t: "e", z: gz, x: gx, a: p.a + o * gauss(), E: (1 - k) * p.E});
+      }
+    }
+  }
+  function proton(z, x, a, len) {           // Bragg peak at the end
+    walk(z, x, a, len, function (s) { return 1.9 + 7 * Math.exp(-(len - s) / 0.025); }, 0.12, false);
+  }
+  function neutronBlips(z, x, n) {
+    for (var i = 0; i < n; i++) {
+      var d = expo(0.5), b = rnd(0, TWO_PI), bz = z + d * Math.cos(b), bx = x + d * Math.sin(b);
+      if (inside(bz, bx)) blip(bz, bx, rnd(2, 4));
+    }
+  }
+  function michel(z, x) { lowE(z, x, rnd(0, TWO_PI), rnd(15, 50)); }
+  function pion(z, x, a, len, depth) {
+    var end = walk(z, x, a, len, 1, 0.08, true);
+    if (end.out) return;
+    var r = Math.random();
+    if (r < 0.45 && depth < 2) {                       // interacts again
+      for (var i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) proton(end.z, end.x, rnd(0, TWO_PI), rnd(0.02, 0.25));
+      if (Math.random() < 0.7) pion(end.z, end.x, end.a + gauss() * 0.8, rnd(0.2, 1.2), depth + 1);
+      neutronBlips(end.z, end.x, 4);
+    } else if (r < 0.8) {                               // decays at rest: pi -> mu nu, mu -> e nu nu
+      var mu = walk(end.z, end.x, rnd(0, TWO_PI), 0.016, 3, 0.5, false);
+      if (!mu.out) michel(mu.z, mu.x);
+    } else neutronBlips(end.z, end.x, 3);
+  }
+  function pi0(z, x, a, E) {
+    var o = rnd(0.25, 0.9), s = rnd(0.3, 0.7);
+    shower(z, x, a + o * (1 - s), s * E, "g");
+    shower(z, x, a - o * s, (1 - s) * E, "g");
+  }
+  function cosmic() {
+    var z = rnd(0.3, Z_L - 0.3), a = Math.PI / 2 + gauss() * 0.3, x = 0.001;
+    if (Math.random() < 0.3) {                        // entering through a side
+      x = rnd(0.2, X_L - 0.3); z = Math.random() < 0.5 ? 0.001 : Z_L - 0.001;
+      a = (z < 1 ? 0 : Math.PI) + side() * rnd(0.3, 1.2);
+    }
+    var stops = Math.random() < 0.2, end = walk(z, x, a, stops ? rnd(0.8, 3) : 20, 1, 0.01, true);
+    if (stops && !end.out) michel(end.z, end.x);
+  }
+  // beam particle from the left, slightly inclined (as in the test beam)
+  function beamIn(len) {
+    return walk(0.001, rnd(0.9, 1.9), rnd(0.12, 0.25), len, 1, 0.02, true);
+  }
+  function hadronic(v, nProtons, nPions, pi0frac) {
+    var i;
+    for (i = 0; i < nProtons; i++) proton(v.z, v.x, v.a + gauss() * 1.1, rnd(0.03, 0.45));
+    for (i = 0; i < nPions; i++) pion(v.z, v.x, v.a + gauss() * 0.55, rnd(0.4, 3.0), 0);
+    if (Math.random() < pi0frac) pi0(v.z, v.x, v.a + gauss() * 0.4, rnd(0.25, 0.8));
+    neutronBlips(v.z, v.x, Math.round(rnd(5, 12)));
+  }
+
+  var EVENTS = [
+    ["π⁺ 2 GeV/c beam · hadronic interaction", function () {
+      var v = beamIn(rnd(1.0, 2.4)); if (!v.out) hadronic(v, Math.round(rnd(1, 3)), Math.round(rnd(1, 3)), 0.6);
+    }],
+    ["p 3 GeV/c beam · hadronic interaction", function () {
+      var v = beamIn(rnd(1.0, 2.4)); if (!v.out) hadronic(v, Math.round(rnd(2, 4)), Math.round(rnd(0, 2)), 0.35);
+    }],
+    ["e⁺ 1 GeV/c beam · electromagnetic shower", function () {
+      var v = walk(0.001, rnd(0.9, 1.9), rnd(0.12, 0.25), rnd(0.3, 0.8), 1, 0.02, false);
+      if (!v.out) shower(v.z, v.x, v.a, 1.0, "e");
+    }],
+    ["π⁺ 1 GeV/c beam · charge exchange π⁺ → π⁰", function () {
+      var v = beamIn(rnd(1.0, 2.2)); if (v.out) return;
+      pi0(v.z, v.x, v.a + gauss() * 0.2, rnd(0.6, 0.9));
+      if (Math.random() < 0.7) proton(v.z, v.x, rnd(0, TWO_PI), rnd(0.03, 0.2));
+      neutronBlips(v.z, v.x, 8);
+    }]
+  ];
+
+  // ---- image: deposits -> blur (core + glow) -> heat map ----
+  function boxBlur(src, w, h, r) {
+    var tmp = new Float32Array(w * h), out = new Float32Array(w * h), x, y, acc, n = 2 * r + 1, o;
+    for (y = 0; y < h; y++) {
+      o = y * w; acc = 0;
+      for (x = -r; x <= r; x++) acc += src[o + Math.min(w - 1, Math.max(0, x))];
+      for (x = 0; x < w; x++) {
+        tmp[o + x] = acc / n;
+        acc += src[o + Math.min(w - 1, x + r + 1)] - src[o + Math.max(0, x - r)];
+      }
+    }
+    for (x = 0; x < w; x++) {
+      acc = 0;
+      for (y = -r; y <= r; y++) acc += tmp[Math.min(h - 1, Math.max(0, y)) * w + x];
+      for (y = 0; y < h; y++) {
+        out[y * w + x] = acc / n;
+        acc += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x];
+      }
+    }
+    return out;
+  }
+  var LUT = (function () {                 // values 0..10 in steps of 1/50
+    var lut = new Uint8ClampedArray(501 * 3);
+    for (var i = 0; i <= 500; i++) {
+      var v = i / 50, k = 0;
+      while (k < STOPS.length - 2 && v > STOPS[k + 1][0]) k++;
+      var a = STOPS[k], b = STOPS[k + 1], f = Math.max(0, Math.min(1, (v - a[0]) / (b[0] - a[0])));
+      for (var c = 0; c < 3; c++) lut[i * 3 + c] = a[1][c] + f * (b[1][c] - a[1][c]);
+    }
+    return lut;
+  })();
+  function render(ev) {
+    GW = canvas.width; GH = canvas.height;
+    grid = new Float32Array(GW * GH); budget = 400000;
+    var i, nc;
+    ev.make();
+    for (i = 0, nc = Math.round(rnd(1, 3)); i < nc; i++) cosmic();
+    for (i = 0; i < 40; i++) blip(rnd(0, Z_L), rnd(0, X_L), rnd(0.8, 2));     // 39Ar
+    var cell = Z_L / GW * 100;                                                    // cm per pixel
+    var r1 = Math.max(1, Math.round(dpr * 0.8)), r2 = Math.max(2, Math.round(3 * dpr));
+    var core = boxBlur(grid, GW, GH, r1), glow = boxBlur(boxBlur(grid, GW, GH, r2), GW, GH, r2);
+    var k1 = (2 * r1 + 1) / cell, k2 = (2 * r2 + 1) / cell * 0.9;
+    var img = ctx.createImageData(GW, GH), d = img.data;
+    for (i = 0; i < GW * GH; i++) {
+      var v = 0.8 * core[i] * k1 + 0.32 * glow[i] * k2 + 0.03 * gauss();
+      var j = Math.max(0, Math.min(500, Math.round(v * 50))) * 3;
+      d[i * 4] = LUT[j]; d[i * 4 + 1] = LUT[j + 1]; d[i * 4 + 2] = LUT[j + 2]; d[i * 4 + 3] = 255;
+    }
+    var layer = document.createElement("canvas");
+    layer.width = GW; layer.height = GH;
+    layer.getContext("2d").putImageData(img, 0, 0);
+    ev.layer = layer; ev.w = GW; ev.h = GH;
+  }
+
+  var order = [], pos = 0;
+  function nextEvent() {
+    if (pos >= order.length) {
+      var last = order[order.length - 1];
+      order = EVENTS.map(function (e, i) { return i; });
+      for (var i = order.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t;
+      }
+      if (order[0] === last) order.push(order.shift());
+      pos = 0;
+    }
+    var def = EVENTS[order[pos++]], ev = {name: def[0], make: def[1]};
+    render(ev);
+    return ev;
+  }
+
+  // ---- drawing ----
+  function fontPx(scale, min) { return Math.max(min || 9, Math.round(W * scale)) * dpr; }
+  function draw(ev, t, alpha) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "rgb(" + BG.join(",") + ")"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!ev) return;
+    if (ev.w !== canvas.width || ev.h !== canvas.height) render(ev);
+    var rows = Math.min(canvas.height, Math.round(canvas.height * t / REVEAL));
+    ctx.globalAlpha = alpha;
+    if (rows > 0) ctx.drawImage(ev.layer, 0, 0, canvas.width, rows, 0, 0, canvas.width, rows);
+    if (rows < canvas.height && rows > 0) {          // readout front
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.fillRect(0, rows, canvas.width, Math.max(1, dpr));
+    }
+    // caption and scale
+    ctx.globalAlpha = Math.min(1, alpha * 1.5);
+    ctx.shadowColor = "rgba(0,20,60,0.8)"; ctx.shadowBlur = 3 * dpr;
+    ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillStyle = "rgba(225,238,250,0.85)";
+    var x0 = 6 * dpr, y0 = canvas.height - 5 * dpr;
+    ctx.font = fontPx(0.025) + "px system-ui, sans-serif";
+    ctx.fillText("simulated event · 6.9 m × 3.6 m drift", x0, y0);
+    ctx.fillStyle = "#ffffff"; ctx.font = "600 " + fontPx(0.03, 10) + "px system-ui, sans-serif";
+    ctx.fillText(ev.name, x0, y0 - fontPx(0.03));
+    var x1 = canvas.width - 8 * dpr, k = canvas.width / Z_L;
+    ctx.strokeStyle = "rgba(225,238,250,0.85)"; ctx.lineWidth = 1.5 * dpr;
+    ctx.beginPath(); ctx.moveTo(x1 - k, y0); ctx.lineTo(x1, y0); ctx.stroke();
+    ctx.textAlign = "right"; ctx.font = fontPx(0.025) + "px system-ui, sans-serif"; ctx.fillStyle = "rgba(225,238,250,0.85)";
+    ctx.fillText("1 m", x1, y0 - 3 * dpr);
+    // experiment name (same size, 16 px, in all the displays)
+    var NAME_PX = 16, yb = 5 * dpr + NAME_PX * dpr * 0.9;            // common baseline
+    ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = "#ffffff"; ctx.font = "700 " + NAME_PX * dpr + "px system-ui, sans-serif";
+    ctx.fillText("DUNE", 6 * dpr, yb);
+    var dw = ctx.measureText("DUNE ").width;
+    ctx.fillStyle = "rgba(225,238,250,0.85)"; ctx.font = 11 * dpr + "px system-ui, sans-serif";
+    ctx.fillText("ProtoDUNE-SP", 6 * dpr + dw, yb);
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+  }
+
+  function legend() {
+    var el = document.getElementById("dune-event-legend");
+    if (!el) return;
+    var bar = STOPS.map(function (s) { return "rgb(" + s[1].join(",") + ")"; }).join(",");
+    el.innerHTML = '<span class="text-nowrap me-3">collected charge <span style="display:inline-block;width:70px;height:8px;' +
+      'vertical-align:middle;border-radius:2px;background:linear-gradient(90deg,' + bar + ')"></span></span> ' +
+      '<span>ProtoDUNE-SP, the DUNE prototype at CERN: collection-plane wires along the beam ' +
+      '(3 anode planes, 6.9 m) × drift time (3.6 m)</span>';
+  }
+
+  function resize() {
+    var w = Math.round(canvas.clientWidth);
+    if (!w) return false;
+    dpr = Math.min(2, window.devicePixelRatio || 1); W = w;
+    var h = Math.round(w * X_L / Z_L);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.height = h + "px";
+    return true;
+  }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var ev = null, t0 = 0, TOTAL = REVEAL + HOLD;
+  resize(); legend();
+  window.addEventListener("resize", function () { if (resize() && reduceMotion && ev) draw(ev, TOTAL, 1); });
+  if (reduceMotion) {
+    var still = function () { if (!W && !resize()) return; ev = nextEvent(); draw(ev, TOTAL, 1); };
+    still(); setInterval(still, 6000);
+    return;
+  }
+  function frame(now) {
+    if (!W && !resize()) { window.requestAnimationFrame(frame); return; }
+    if (!ev) { ev = nextEvent(); t0 = now; }
+    var t = (now - t0) / 1000;
+    if (t > TOTAL + FADE) { ev = nextEvent(); t0 = now; t = 0; }
+    var alpha = t > TOTAL ? Math.max(0, 1 - (t - TOTAL) / FADE) : 1;
+    draw(ev, t, alpha);
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+})();
+</script>
+<script>
+  // lay the display out at its design width and scale it down as a whole in narrower frames
+  (function () {
+    var f = document.querySelector("figure"), W0 = 400;
+    function fit() {
+      var s = Math.min(1, window.innerWidth / W0);
+      f.style.transformOrigin = "0 0";
+      f.style.transform = s < 1 ? "scale(" + s + ")" : "";
+      f.style.setProperty("margin-left", s < 1 ? "0" : "auto", "important");
+    }
+    fit(); window.addEventListener("resize", fit);
+  })();
+</script>
+</body>
+</html>

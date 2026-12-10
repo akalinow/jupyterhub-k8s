@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMStack event display</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #212529; }
+  html[data-bs-theme="dark"] body { color: #dee2e6; }
+  figure { margin: 0; }
+  /* the display is laid out at its design width; narrower frames scale it down (script below) */
+  figure { width: 360px !important; max-width: none !important; margin: 0 auto !important; }
+  /* the Bootstrap classes the animation uses */
+  .mx-auto { margin-left: auto !important; margin-right: auto !important; }
+  .mt-2 { margin-top: .5rem !important; }
+  .me-3 { margin-right: 1rem !important; }
+  .text-nowrap { white-space: nowrap !important; }
+  .text-muted { color: #6c757d !important; }
+  html[data-bs-theme="dark"] .text-muted { color: #adb5bd !important; }
+</style>
+<script>
+  // theme from the URL: ?theme=light (default), dark or auto (the visitor's system setting)
+  (function () {
+    var m = /[?&]theme=(light|dark|auto)\b/.exec(location.search), t = m ? m[1] : "light";
+    if (t === "auto") document.documentElement.removeAttribute("data-bs-theme");
+    else document.documentElement.setAttribute("data-bs-theme", t);
+  })();
+</script>
+</head>
+<body>
+<figure class="dmstack-event mx-auto" style="width: 100%; max-width: 360px;">
+  <canvas id="dmstack-event-canvas" style="width: 100%; display: block;" role="img"
+          aria-label="Animation of a simulated slow dark matter particle crossing the six layers of the DMStack detector"></canvas>
+  <figcaption class="text-muted mt-2" id="dmstack-event-legend" style="font-size: 0.75rem; line-height: 1.5;"></figcaption>
+</figure>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("dmstack-event-canvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var TWO_PI = 2 * Math.PI;
+
+  // ---- geometry (m): layers at height z, plane x in [0, PX], y in [0, PY] (schematic size) ----
+  var LAYERS = [[0.00, "Y"], [0.39, "X"], [1.04, "Y"], [1.43, "X"], [2.08, "Y"], [2.47, "X"]];
+  var PX = 1.8, PY = 1.2, NSTRIP = 16, Z_TOP = 2.85, Z_BOT = -0.3;
+  var V = 300e3;                                    // m/s
+  var FALL = 4.2, HOLD = 1.6, FADE = 0.35;           // s: display time of the crossing, hold, fade
+
+  var PALETTES = {
+    light: {plane: "rgba(120,170,190,0.16)", planeLine: "#8fb3c2", strip: "rgba(90,130,150,0.28)",
+            frame: "#d2691e", label: "#55606b", text: "#2c3640", tagBg: "#ffffff", tagLine: "#9aa7b6",
+            fired: "#f59e0b", track: "#d2352b", star: "#d2352b", dm: "255,170,60"},
+    dark: {plane: "rgba(120,170,190,0.12)", planeLine: "#4f7584", strip: "rgba(140,180,200,0.22)",
+           frame: "#e08a3c", label: "#9aa5b0", text: "#dce3ea", tagBg: "#1c232b", tagLine: "#4a5562",
+           fired: "#fbbf24", track: "#ff5a4d", star: "#ff5a4d", dm: "255,190,90"}
+  };
+  function isDark() {
+    var t = document.documentElement.getAttribute("data-bs-theme");
+    if (t) return t === "dark";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  var C = isDark() ? PALETTES.dark : PALETTES.light;
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  // ---- projection: oblique view, depth (y) drawn up and to the right ----
+  var W = 0, dpr = 1, K = 1, OX = 0, OY = 0, staticLayer = null;
+  var DX = 0.55, DY = 0.32;                         // screen offset per metre of depth
+  function P(x, y, z) { return [OX + (x + y * DX) * K, OY - (z * 1.0 + y * DY) * K]; }
+  function fontPx(scale, min) { return Math.max(min || 9, Math.round(W * scale)) * dpr; }
+
+  function plane(c, z, fill, line) {
+    var a = P(0, 0, z), b = P(PX, 0, z), d = P(PX, PY, z), e = P(0, PY, z);
+    c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.closePath();
+    c.fillStyle = fill; c.fill(); c.strokeStyle = line; c.stroke();
+  }
+  function strip(c, kind, z, i) {                    // strip i of a layer: X strips run along y
+    var p, q;
+    if (kind === "X") { var x = (i + 0.5) * PX / NSTRIP; p = P(x, 0, z); q = P(x, PY, z); }
+    else { var y = (i + 0.5) * PY / NSTRIP; p = P(0, y, z); q = P(PX, y, z); }
+    c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke();
+  }
+  function tag(c, text, x, y, align) {
+    c.font = "600 " + fontPx(0.03, 9) + "px system-ui, sans-serif";
+    var w = c.measureText(text).width + 8 * dpr, h = fontPx(0.03, 9) + 6 * dpr;
+    var x0 = align === "right" ? x - w : x;
+    c.fillStyle = C.tagBg; c.strokeStyle = C.tagLine; c.lineWidth = dpr;
+    c.beginPath(); c.rect(x0, y - h / 2, w, h); c.fill(); c.stroke();
+    c.fillStyle = C.text; c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(text, x0 + 4 * dpr, y);
+  }
+
+  function drawStatic() {
+    staticLayer = document.createElement("canvas");
+    staticLayer.width = canvas.width; staticLayer.height = canvas.height;
+    var c = staticLayer.getContext("2d");
+    // support frame: four corner posts
+    c.strokeStyle = C.frame; c.lineWidth = Math.max(2, 2.5 * dpr);
+    [[0, 0], [PX, 0], [PX, PY], [0, PY]].forEach(function (p) {
+      var a = P(p[0], p[1], -0.15), b = P(p[0], p[1], 2.6);
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+    });
+    c.lineWidth = Math.max(0.6, 0.8 * dpr);
+    LAYERS.forEach(function (L, i) {
+      plane(c, L[0], C.plane, C.planeLine);
+      c.strokeStyle = C.strip; c.lineWidth = Math.max(0.5, 0.6 * dpr);
+      for (var s = 0; s < NSTRIP; s++) strip(c, L[1], L[0], s);
+      c.lineWidth = Math.max(0.6, 0.8 * dpr);
+      // labels on alternating sides, as in the original picture
+      var text = "L" + i + " (" + L[0].toFixed(2) + " m) [" + L[1] + "]";
+      if (i % 2) { var a = P(0, 0, L[0]); tag(c, text, 4 * dpr, a[1], "left"); }
+      else { var b = P(PX, PY, L[0]); tag(c, text, canvas.width - 4 * dpr, b[1] + 6 * dpr, "right"); }
+    });
+  }
+
+  function nextEvent() {
+    var x = rnd(0.35, PX - 0.35), y = rnd(0.25, PY - 0.25);
+    return {x: x, y: y, dx: rnd(-0.08, 0.08), dy: rnd(-0.06, 0.06)};   // slight inclination over the stack
+  }
+  function posAt(ev, z) {                            // straight track, parametrized by height
+    var f = (Z_TOP - z) / (Z_TOP - Z_BOT);
+    return [ev.x + ev.dx * (f - 0.5) * 2, ev.y + ev.dy * (f - 0.5) * 2];
+  }
+  function star(x, y, r) {
+    ctx.beginPath();
+    for (var i = 0; i < 10; i++) {
+      var a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r;
+      ctx.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a));
+    }
+    ctx.closePath(); ctx.fill();
+  }
+
+  function draw(ev, t, alpha) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+    var hits = 0, tof = 0;
+    if (ev) {
+      ctx.globalAlpha = alpha; ctx.lineCap = "round";
+      var z = Math.max(Z_BOT, Z_TOP - (Z_TOP - Z_BOT) * Math.min(1, t / FALL));
+      // fired strips and hits of the layers already crossed
+      LAYERS.forEach(function (L) {
+        if (z > L[0]) return;
+        hits++;
+        var p = posAt(ev, L[0]), i = Math.floor((L[1] === "X" ? p[0] / PX : p[1] / PY) * NSTRIP);
+        ctx.strokeStyle = C.fired; ctx.lineWidth = 3 * dpr; strip(ctx, L[1], L[0], Math.max(0, Math.min(NSTRIP - 1, i)));
+      });
+      // track so far
+      var a = posAt(ev, Z_TOP), s0 = P(a[0], a[1], Z_TOP), b = posAt(ev, z), s1 = P(b[0], b[1], z);
+      ctx.strokeStyle = C.track; ctx.lineWidth = 2.4 * dpr;
+      ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke();
+      ctx.fillStyle = C.star;
+      LAYERS.forEach(function (L) {
+        if (z > L[0]) return;
+        var p = posAt(ev, L[0]), s = P(p[0], p[1], L[0]); star(s[0], s[1], 6 * dpr);
+      });
+      // the particle: a glowing dot
+      if (z > Z_BOT) {
+        var g = ctx.createRadialGradient(s1[0], s1[1], 0, s1[0], s1[1], 10 * dpr);
+        g.addColorStop(0, "rgba(255,255,240,1)"); g.addColorStop(0.35, "rgba(" + C.dm + ",0.95)"); g.addColorStop(1, "rgba(" + C.dm + ",0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s1[0], s1[1], 10 * dpr, 0, TWO_PI); ctx.fill();
+      }
+      tof = Math.max(0, Math.min(LAYERS[5][0], LAYERS[5][0] - z)) / V * 1e6;
+      if (hits === 0) tof = 0;
+    }
+    // footer: hits and time of flight
+    ctx.globalAlpha = 1;
+    var fy = canvas.height - 7 * dpr;
+    ctx.textAlign = "left"; ctx.textBaseline = "bottom"; ctx.fillStyle = C.text;
+    ctx.font = "600 " + fontPx(0.034, 10) + "px system-ui, sans-serif";
+    ctx.fillText("Hits: " + hits + "/6 layers · TOF Δt = " + tof.toFixed(1) + " µs", 6 * dpr, fy - fontPx(0.03, 9) - 3 * dpr);
+    ctx.fillStyle = C.label; ctx.font = fontPx(0.03, 9) + "px system-ui, sans-serif";
+    ctx.fillText("v \u2248 300 km/s (\u03b2 \u2248 10\u207b\u00b3) \u00b7 simulated \u00b7 schematic", 6 * dpr, fy);
+    // experiment name (same size, 16 px, in all the displays)
+    ctx.fillStyle = C.text; ctx.textBaseline = "top";
+    ctx.font = "700 " + 16 * dpr + "px system-ui, sans-serif";
+    ctx.fillText("DMStack", 6 * dpr, 5 * dpr);
+    ctx.fillStyle = C.label; ctx.font = fontPx(0.03, 9) + "px system-ui, sans-serif";
+    ctx.fillText("heavy gravitino candidate, M ~ Mₚ", 6 * dpr, 5 * dpr + 20 * dpr);
+  }
+
+  function legend() {
+    var el = document.getElementById("dmstack-event-legend");
+    if (!el) return;
+    var sw = function (c, s, label) {
+      return '<span class="text-nowrap me-3"><span style="color:' + c + '">' + s + "</span> " + label + "</span>";
+    };
+    el.innerHTML = [sw("rgb(" + C.dm + ")", "●", "dark matter candidate"), sw(C.track, "━", "track"),
+      sw(C.star, "★", "hit"), sw(C.fired, "━", "fired strip"),
+      "<span>Search plaTform for Astroparticles at PlanCK scale (STACK)</span>"].join(" ");
+  }
+
+  function resize() {
+    var w = Math.round(canvas.clientWidth);
+    if (!w) return false;
+    dpr = window.devicePixelRatio || 1; W = w;
+    var h = Math.round(w * 1.12);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.height = h + "px";
+    K = canvas.width * 0.6 / (PX + PY * DX);
+    OX = (canvas.width - (PX + PY * DX) * K) / 2; OY = canvas.height - 50 * dpr - 0.2 * K;
+    drawStatic();
+    return true;
+  }
+  function setTheme() { C = isDark() ? PALETTES.dark : PALETTES.light; legend(); resize(); }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var ev = null, t0 = 0, TOTAL = FALL + HOLD;
+  resize(); legend();
+  window.addEventListener("resize", function () { if (resize() && reduceMotion && ev) draw(ev, TOTAL, 1); });
+  if (window.MutationObserver) {
+    new MutationObserver(function () { setTheme(); if (reduceMotion && ev) draw(ev, TOTAL, 1); })
+      .observe(document.documentElement, {attributes: true, attributeFilter: ["data-bs-theme"]});
+  }
+  if (reduceMotion) {
+    var still = function () { if (!W && !resize()) return; ev = nextEvent(); draw(ev, TOTAL, 1); };
+    still(); setInterval(still, 5000);
+    return;
+  }
+  function frame(now) {
+    if (!W && !resize()) { window.requestAnimationFrame(frame); return; }
+    if (!ev) { ev = nextEvent(); t0 = now; }
+    var t = (now - t0) / 1000;
+    if (t > TOTAL + FADE) { ev = nextEvent(); t0 = now; t = 0; }
+    var alpha = t > TOTAL ? Math.max(0, 1 - (t - TOTAL) / FADE) : 1;
+    draw(ev, t, alpha);
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+})();
+</script>
+<script>
+  // lay the display out at its design width and scale it down as a whole in narrower frames
+  (function () {
+    var f = document.querySelector("figure"), W0 = 360;
+    function fit() {
+      var s = Math.min(1, window.innerWidth / W0);
+      f.style.transformOrigin = "0 0";
+      f.style.transform = s < 1 ? "scale(" + s + ")" : "";
+      f.style.setProperty("margin-left", s < 1 ? "0" : "auto", "important");
+    }
+    fit(); window.addEventListener("resize", fit);
+  })();
+</script>
+</body>
+</html>

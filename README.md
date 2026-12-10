@@ -165,6 +165,26 @@ kubectl create configmap jupyterhub-templates --from-file=assets/spawn.html --fr
 kubectl rollout restart deploy/hub     # the hub caches the templates it has loaded
 ```
 
+### Event displays on other web pages (WordPress)
+
+`scripts/build_standalone.py` turns each animation (`assets/<name>-event.html`) into a standalone
+page `standalone/<name>.html` for an `<iframe>`: no files from elsewhere, transparent
+background, light theme by default (`?theme=dark`, or `?theme=auto` for the visitor's own
+setting). Each page is laid out at its design width and scaled down as a whole in a narrower
+frame, so the iframe keeps a fixed aspect ratio. `standalone/index.html` shows all of them with
+their iframe code. Re-run after changing an animation:
+```bash
+python3 scripts/build_standalone.py
+```
+Put the `standalone/` files on any web server, e.g. the one of the WordPress site (by SFTP, in a
+folder such as `wp-content/uploads/event-displays/`; the WordPress media library refuses `.html`
+uploads by default), and paste the iframe code into a Custom HTML block, with `BASE_URL`
+replaced by the address of that folder, e.g.:
+```html
+<iframe src="https://example.org/wp-content/uploads/event-displays/cms.html" title="CMS event display"
+        loading="lazy" style="width:100%;max-width:320px;aspect-ratio:320/412;border:0;"></iframe>
+```
+
 ### Named servers
 
 Users listed in the optional `namedServerUsers` key of `assets/users.json` (same format as `users`)

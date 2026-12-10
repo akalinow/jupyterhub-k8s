@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMBER event display</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #212529; }
+  html[data-bs-theme="dark"] body { color: #dee2e6; }
+  figure { margin: 0; }
+  /* the display is laid out at its design width; narrower frames scale it down (script below) */
+  figure { width: 560px !important; max-width: none !important; margin: 0 auto !important; }
+  /* the Bootstrap classes the animation uses */
+  .mx-auto { margin-left: auto !important; margin-right: auto !important; }
+  .mt-2 { margin-top: .5rem !important; }
+  .me-3 { margin-right: 1rem !important; }
+  .text-nowrap { white-space: nowrap !important; }
+  .text-muted { color: #6c757d !important; }
+  html[data-bs-theme="dark"] .text-muted { color: #adb5bd !important; }
+</style>
+<script>
+  // theme from the URL: ?theme=light (default), dark or auto (the visitor's system setting)
+  (function () {
+    var m = /[?&]theme=(light|dark|auto)\b/.exec(location.search), t = m ? m[1] : "light";
+    if (t === "auto") document.documentElement.removeAttribute("data-bs-theme");
+    else document.documentElement.setAttribute("data-bs-theme", t);
+  })();
+</script>
+</head>
+<body>
+<figure class="amber-event mx-auto" style="width: 100%; max-width: 680px;">
+  <canvas id="amber-event-canvas" style="width: 100%; display: block;" role="img"
+          aria-label="Animation of simulated events in the AMBER spectrometer at CERN, top view"></canvas>
+  <figcaption class="text-muted mt-2" id="amber-event-legend" style="font-size: 0.75rem; line-height: 1.5;"></figcaption>
+</figure>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("amber-event-canvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var TWO_PI = 2 * Math.PI;
+
+  // ---- geometry: z along the beam, x horizontal (bending plane), metres ----
+  var Z_MIN = -5, Z_MAX = 42, EXAG = 3.5;
+  var PARTS = [
+    {z0: -0.6, z1: 0.6, half: 0.35, kind: "target", label: "target / TPC", pos: "top"},
+    {z0: 3.0, z1: 4.1, half: 1.15, kind: "magnet", label: "SM1", bl: 1.0, pos: "bottom"},
+    {z0: 5.6, z1: 8.9, half: 1.6, kind: "rich", label: "RICH-1", pos: "top"},
+    {z0: 11.0, z1: 11.45, half: 2.0, hole: 0.55, kind: "ecal", label: "ECAL1", pos: "top"},
+    {z0: 11.8, z1: 12.9, half: 2.1, hole: 0.7, kind: "hcal", label: "HCAL1", pos: "bottom"},
+    {z0: 13.5, z1: 14.1, half: 2.2, hole: 0.7, kind: "iron", label: "MF1", pos: "bottom", minor: true, line2: true},
+    {z0: 14.3, z1: 14.9, half: 2.4, hole: 0.7, kind: "mw", label: "MW1", pos: "top"},
+    {z0: 17.5, z1: 21.5, half: 1.0, kind: "magnet", label: "SM2", bl: 4.4, pos: "top"},
+    {z0: 33.0, z1: 33.45, half: 1.22, hole: 0.06, kind: "ecal", label: "ECAL2", pos: "top"},
+    {z0: 34.5, z1: 35.6, half: 2.2, hole: 0.06, kind: "hcal", label: "HCAL2", pos: "bottom"},
+    {z0: 36.8, z1: 39.2, half: 2.0, hole: 0.1, kind: "iron", label: "MF2", pos: "bottom", minor: true},
+    {z0: 39.6, z1: 40.2, half: 2.3, hole: 0.2, kind: "mw", label: "MW2", pos: "top"}];
+  var TRACKERS = [[-2.5, 0.06], [-1.5, 0.06], [1.2, 0.4], [1.9, 0.45], [2.5, 0.5], [4.8, 0.9],
+                  [9.6, 1.4], [10.3, 1.5], [15.6, 1.6], [16.6, 1.6], [22.6, 1.3], [25.0, 1.6],
+                  [27.6, 1.8], [30.2, 2.0], [32.2, 2.0], [36.2, 2.2]];
+  var CELL = {ecal: 0.2, hcal: 0.4, mw: 0.35};
+  var SPEED = 30, HOLD = 1.5, FADE = 0.35;
+
+  // ---- colours (same family as the CMS display) ----
+  var PALETTES = {
+    light: {
+      beamline: "#b9c2cc", target: "#e6f1e7", targetLine: "#9cc3a2", tpcGlow: "rgba(40,170,90,0.35)",
+      magnet: "#c7d0de", yoke: "#9eabbf", field: "#eef2f8", rich: "#f7f2dc", richLine: "#e2d6a6",
+      ecal: "#f7efe4", ecalLine: "#e2cfb3", hcal: "#f3e9dc", hcalLine: "#ddc9ac", iron: "#dfe3e8",
+      ironLine: "#c5ccd4", mw: "#ece6f6", mwLine: "#b7a6dc", mwHit: "#8455c9", tracker: "#a9c4ae",
+      label: "#55606b", text: "#2c3640", soft: "#3a4a5a", hit: "#1f2a36", muon: "#d2352b",
+      proton: "#1b9a4a", photon: "#e09b00", beam: "#7d8894", cher: "255,190,0",
+      ecalDep: "220,70,45", hcalDep: "45,105,210"},
+    dark: {
+      beamline: "#3c454f", target: "#16251b", targetLine: "#3f6b4a", tpcGlow: "rgba(63,209,122,0.35)",
+      magnet: "#2c3644", yoke: "#46536a", field: "#1b222c", rich: "#2a2618", richLine: "#4a4126",
+      ecal: "#2a241c", ecalLine: "#4a3e2c", hcal: "#262019", hcalLine: "#453828", iron: "#2b3036",
+      ironLine: "#404850", mw: "#2a2438", mwLine: "#5c4d86", mwHit: "#a77ef0", tracker: "#3f6b4a",
+      label: "#9aa5b0", text: "#dce3ea", soft: "#b8c6d4", hit: "#e3ebf3", muon: "#ff5a4d",
+      proton: "#3fd17a", photon: "#ffc233", beam: "#8995a1", cher: "255,200,60",
+      ecalDep: "255,110,80", hcalDep: "90,150,255"}
+  };
+  function isDark() {
+    var t = document.documentElement.getAttribute("data-bs-theme");
+    if (t) return t === "dark";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  var C = isDark() ? PALETTES.dark : PALETTES.light;
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function gauss() {
+    var u = 1 - Math.random(), v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(TWO_PI * v);
+  }
+  function sign() { return Math.random() < 0.5 ? -1 : 1; }
+  function magnetAt(z) {
+    for (var i = 0; i < PARTS.length; i++) {
+      var m = PARTS[i];
+      if (m.kind === "magnet" && z >= m.z0 && z < m.z1) return m;
+    }
+    return null;
+  }
+
+  // ---- particles: kind mu, h (charged hadron), g (photon); p in GeV, sx = dx/dz ----
+  function propagate(ev, pt) {
+    var z = pt.z0, x = pt.x0, s = pt.sx, dz = 0.05, prev = z, n = 0;
+    var pts = [[z, x]], hits = [], rich = null;
+    pt.end = Z_MAX;
+    while (z < Z_MAX) {
+      var m = magnetAt(z + dz / 2);
+      if (m && pt.q) s += 0.3 * pt.q * (m.bl / (m.z1 - m.z0)) * dz / pt.p;
+      x += s * dz; z += dz;
+      if (m && Math.abs(x) > m.half) { pt.end = z; break; }          // hits the magnet yoke
+      if (pt.q) TRACKERS.forEach(function (t) {
+        if (prev < t[0] && z >= t[0] && Math.abs(x) < t[1]) hits.push([t[0], x]);
+      });
+      var stop = false;
+      for (var i = 0; i < PARTS.length && !stop; i++) {
+        var d = PARTS[i];
+        if (d.kind === "rich" && pt.q && pt.p > 3) {
+          if (prev < d.z0 && z >= d.z0 && Math.abs(x) < d.half) rich = {z0: d.z0, x0: x, s: s};
+          if (rich && !rich.z1 && prev < d.z1 && z >= d.z1) { rich.z1 = d.z1; rich.x1 = x; }
+        }
+        if (!(prev < d.z0 && z >= d.z0)) continue;
+        var within = Math.abs(x) < d.half && Math.abs(x) >= (d.hole || 0);
+        if (!within) continue;
+        if (d.kind === "ecal") {
+          if (pt.kind === "g") { deposit(ev, d, x, pt.p, z); stop = true; }
+          else if (pt.kind === "h") deposit(ev, d, x, 0.15 * pt.p, z);
+        } else if (d.kind === "hcal" && pt.kind === "h") { deposit(ev, d, x, 0.8 * pt.p, z); stop = true; }
+        else if (d.kind === "iron" && pt.kind !== "mu") stop = true;
+        else if (d.kind === "mw" && pt.kind === "mu") {
+          ev.mw.push({d: d, cell: Math.floor(x / CELL.mw), x: x, z: (d.z0 + d.z1) / 2});
+        }
+      }
+      if (stop) { pt.end = z; pts.push([z, x]); break; }
+      if (Math.abs(x) > 2.6) { pt.end = z; break; }
+      if (++n % 2 === 0) pts.push([z, x]);
+      prev = z;
+    }
+    pts.push([z, x]);
+    pt.pts = pts; pt.hits = hits; pt.rich = rich && rich.z1 ? rich : null;
+    ev.parts.push(pt);
+    return pt;
+  }
+  function deposit(ev, d, x, E, z) {
+    var cell = Math.floor(x / CELL[d.kind]), key = d.label + ":" + cell;
+    var dep = ev.deps[key] || (ev.deps[key] = {d: d, cell: cell, E: 0, z: z});
+    dep.E += E;
+  }
+  function particle(ev, kind, q, p, sx, zv, xv) {
+    return propagate(ev, {kind: kind, q: q, p: p, sx: sx, z0: zv || 0, x0: xv || 0});
+  }
+  function beam(ev, label, xv) {
+    ev.beam = {label: label, x: xv};
+  }
+
+  var EVENTS = [
+    ["μp → μp elastic scattering (proton radius)", function (ev) {
+      var xv = 0.01 * gauss(), zv = rnd(-0.4, 0.4);
+      beam(ev, "μ⁺ 100 GeV", xv);
+      particle(ev, "mu", 1, rnd(98, 99.9), sign() * rnd(0.001, 0.004), zv, xv);
+      ev.recoil = {z: zv, x: xv, dz: rnd(-0.04, 0.06), dx: sign() * rnd(0.12, 0.3)};
+    }],
+    ["Drell–Yan: π⁻p → μ⁺μ⁻X", function (ev) {
+      var xv = 0.01 * gauss();
+      beam(ev, "π⁻ 190 GeV", xv);
+      var a = rnd(0.01, 0.05);
+      particle(ev, "mu", 1, rnd(20, 60), a + 0.01 * gauss(), 0, xv);
+      particle(ev, "mu", -1, rnd(20, 60), -a + 0.01 * gauss(), 0, xv);
+    }],
+    ["p + He → p̄ + X (antiproton production)", function (ev) {
+      var xv = 0.01 * gauss(), n = Math.round(rnd(6, 11)), i;
+      beam(ev, "p 190 GeV", xv);
+      for (i = 0; i < n; i++) {
+        var p = 2 + 40 * Math.pow(Math.random(), 2.2);
+        particle(ev, "h", i === 0 ? -1 : sign(), p, gauss() * Math.min(0.14, 0.35 / p + 0.01), 0, xv);
+      }
+      for (i = 0; i < 3; i++) particle(ev, "g", 0, rnd(3, 25), gauss() * 0.05, 0, xv);
+    }],
+    ["Primakoff: π⁻γ → π⁻γ", function (ev) {
+      var xv = 0.01 * gauss(), k = rnd(30, 90), a = sign() * rnd(0.004, 0.012);
+      beam(ev, "π⁻ 190 GeV", xv);
+      particle(ev, "h", -1, 190 - k, -a * 0.3, 0, xv);
+      particle(ev, "g", 0, k, a, 0, xv);
+    }]
+  ];
+  var order = [], pos = 0;
+  function nextEvent() {
+    if (pos >= order.length) {
+      var last = order[order.length - 1];
+      order = EVENTS.map(function (e, i) { return i; });
+      for (var i = order.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t;
+      }
+      if (order[0] === last) order.push(order.shift());
+      pos = 0;
+    }
+    var def = EVENTS[order[pos++]], ev = {name: def[0], parts: [], deps: {}, mw: [], beam: null, recoil: null};
+    def[1](ev);
+    return ev;
+  }
+
+  // ---- drawing ----
+  var W = 0, dpr = 1, KZ = 1, KX = 1, X0 = 0, CY = 0, staticLayer = null;
+  function SX(z) { return X0 + (z - Z_MIN) * KZ; }
+  function SY(x) { return CY - x * KX; }
+  function fontPx(scale, min) { return Math.max(min || 9, Math.round(W * scale)) * dpr; }
+  function rect(c, z0, z1, x0, x1) { c.beginPath(); c.rect(SX(z0), SY(x1), SX(z1) - SX(z0), SY(x0) - SY(x1)); }
+  function band(c, d, fill, line) {               // detector body, with its central hole
+    var parts = d.hole ? [[d.hole, d.half], [-d.half, -d.hole]] : [[-d.half, d.half]];
+    parts.forEach(function (p) {
+      rect(c, d.z0, d.z1, p[0], p[1]); c.fillStyle = fill; c.fill();
+      if (line) { c.strokeStyle = line; c.stroke(); }
+    });
+  }
+
+  function drawStatic() {
+    staticLayer = document.createElement("canvas");
+    staticLayer.width = canvas.width; staticLayer.height = canvas.height;
+    var c = staticLayer.getContext("2d");
+    c.lineWidth = Math.max(0.6, 0.7 * dpr);
+    // beam line
+    c.strokeStyle = C.beamline; c.setLineDash([4 * dpr, 4 * dpr]);
+    c.beginPath(); c.moveTo(SX(Z_MIN), SY(0)); c.lineTo(SX(Z_MAX), SY(0)); c.stroke(); c.setLineDash([]);
+    // trackers
+    c.strokeStyle = C.tracker; c.lineWidth = Math.max(1, 1.2 * dpr);
+    TRACKERS.forEach(function (t) { c.beginPath(); c.moveTo(SX(t[0]), SY(t[1])); c.lineTo(SX(t[0]), SY(-t[1])); c.stroke(); });
+    c.lineWidth = Math.max(0.6, 0.7 * dpr);
+    PARTS.forEach(function (d) {
+      if (d.kind === "magnet") {
+        rect(c, d.z0, d.z1, -d.half, d.half); c.fillStyle = C.field; c.fill();
+        rect(c, d.z0, d.z1, d.half, d.half + 0.45); c.fillStyle = C.yoke; c.fill();
+        rect(c, d.z0, d.z1, -d.half - 0.45, -d.half); c.fill();
+        // B out of the picture: dotted circles
+        c.strokeStyle = C.yoke; c.fillStyle = C.yoke;
+        var r = Math.max(2.5 * dpr, 0.11 * KZ), zs = (d.z0 + d.z1) / 2, nz = d.z1 - d.z0 > 2 ? 3 : 1;
+        for (var i = 0; i < nz; i++) for (var j = -1; j <= 1; j += 2) {
+          var cz = nz === 1 ? zs : d.z0 + (i + 0.5) * (d.z1 - d.z0) / nz, cx = j * d.half * 0.55;
+          c.beginPath(); c.arc(SX(cz), SY(cx), r, 0, TWO_PI); c.stroke();
+          c.beginPath(); c.arc(SX(cz), SY(cx), r * 0.3, 0, TWO_PI); c.fill();
+        }
+      } else if (d.kind === "target") {
+        band(c, d, C.target, C.targetLine);
+      } else if (d.kind === "rich") {
+        band(c, d, C.rich, C.richLine);
+      } else if (d.kind === "mw") {
+        var n = Math.ceil(d.half / CELL.mw);
+        for (var k = -n; k < n; k++) {
+          var x0 = k * CELL.mw, x1 = x0 + CELL.mw;
+          if (x1 <= -d.half || x0 >= d.half || (x1 > -d.hole && x0 < d.hole)) continue;
+          rect(c, d.z0, d.z1, Math.max(x0, -d.half) + 0.03, Math.min(x1, d.half) - 0.03);
+          c.fillStyle = C.mw; c.fill(); c.strokeStyle = C.mwLine; c.stroke();
+        }
+      } else {
+        band(c, d, C[d.kind], C[d.kind + "Line"]);
+      }
+    });
+    // labels
+    var narrow = W < 520;
+    c.fillStyle = C.label; c.textAlign = "center";
+    c.font = "600 " + fontPx(0.016) + "px system-ui, sans-serif";
+    PARTS.forEach(function (d) {
+      if (narrow && (d.minor || d.kind === "hcal")) return;
+      var top = d.pos === "top", ext = d.kind === "magnet" ? d.half + 0.45 : d.half;
+      c.textBaseline = top ? "bottom" : "top";
+      var text = d.label + (d.kind === "magnet" && !narrow ? " · " + d.bl.toFixed(1) + " T·m" : "");
+      var off = (top ? -3 : 3) * dpr + (d.line2 ? fontPx(0.016) * 1.2 : 0);   // MF1 below HCAL1
+      c.fillText(text, SX((d.z0 + d.z1) / 2), SY(top ? ext : -ext) + off);
+    });
+    // scale: 5 m along the beam; transverse exaggeration
+    var y0 = canvas.height - 8 * dpr, x1 = SX(Z_MAX), x0 = x1 - 5 * KZ;
+    c.strokeStyle = C.label; c.lineWidth = 1.5 * dpr;
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y0); c.stroke();
+    c.textAlign = "right"; c.textBaseline = "bottom"; c.font = fontPx(0.016) + "px system-ui, sans-serif";
+    c.fillText("5 m · transverse ×" + EXAG, x1, y0 - 3 * dpr);
+  }
+
+  function drawPath(pts, zNow) {
+    ctx.beginPath(); ctx.moveTo(SX(pts[0][0]), SY(pts[0][1]));
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i];
+      if (b[0] <= zNow) { ctx.lineTo(SX(b[0]), SY(b[1])); continue; }
+      if (a[0] < zNow) {
+        var f = (zNow - a[0]) / (b[0] - a[0]);
+        ctx.lineTo(SX(zNow), SY(a[1] + f * (b[1] - a[1])));
+      }
+      break;
+    }
+    ctx.stroke();
+  }
+
+  function drawEvent(ev, zNow, alpha) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+    if (!ev) return;
+    ctx.globalAlpha = alpha; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    var lw = Math.max(1, W / 500) * dpr;
+    // calorimeter deposits
+    Object.keys(ev.deps).forEach(function (k) {
+      var dep = ev.deps[k];
+      if (zNow < dep.z || dep.E < 0.3) return;
+      var f = Math.min(1, 0.15 + 0.85 * Math.log(1 + dep.E) / Math.log(1 + 80));
+      var w = CELL[dep.d.kind], x0 = Math.max(dep.cell * w, -dep.d.half), x1 = Math.min((dep.cell + 1) * w, dep.d.half);
+      rect(ctx, dep.d.z0, dep.d.z1, x0, x1);
+      ctx.fillStyle = "rgba(" + (dep.d.kind === "ecal" ? C.ecalDep : C.hcalDep) + "," + (0.45 + 0.55 * f).toFixed(2) + ")";
+      ctx.fill();
+    });
+    // muon walls: hit cells
+    ctx.fillStyle = C.mwHit;
+    ev.mw.forEach(function (h) {
+      if (zNow < h.d.z0) return;
+      rect(ctx, h.d.z0, h.d.z1, Math.max(h.cell * CELL.mw, -h.d.half) + 0.03, Math.min((h.cell + 1) * CELL.mw, h.d.half) - 0.03);
+      ctx.fill();
+    });
+    // RICH-1 Cherenkov light
+    ev.parts.forEach(function (p) {
+      if (!p.rich || zNow < p.rich.z0) return;
+      var r = p.rich, z1 = Math.min(r.z1, zNow), xs = r.x0 + r.s * (z1 - r.z0), spread = 0.05 * (z1 - r.z0);
+      ctx.beginPath(); ctx.moveTo(SX(r.z0), SY(r.x0));
+      ctx.lineTo(SX(z1), SY(xs + spread)); ctx.lineTo(SX(z1), SY(xs - spread)); ctx.closePath();
+      ctx.fillStyle = "rgba(" + C.cher + ",0.35)"; ctx.fill();
+    });
+    // beam
+    if (ev.beam) {
+      ctx.strokeStyle = C.beam; ctx.lineWidth = 1.4 * lw;
+      drawPath([[Z_MIN, ev.beam.x], [ev.parts.length ? ev.parts[0].z0 : 0, ev.beam.x]], zNow);
+      ctx.fillStyle = C.beam; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+      ctx.font = fontPx(0.017, 9) + "px system-ui, sans-serif";
+      ctx.fillText(ev.beam.label, SX(Z_MIN) + 2 * dpr, SY(ev.beam.x) - 3 * dpr);
+    }
+    // recoil proton in the TPC
+    if (ev.recoil && zNow > ev.recoil.z) {
+      var rc = ev.recoil, f = Math.min(1, (zNow - rc.z) / 8);
+      var tpc = PARTS[0];
+      band(ctx, tpc, C.tpcGlow);
+      ctx.strokeStyle = C.proton; ctx.lineWidth = 2.2 * lw;
+      ctx.beginPath(); ctx.moveTo(SX(rc.z), SY(rc.x));
+      ctx.lineTo(SX(rc.z + f * rc.dz), SY(rc.x + f * rc.dx)); ctx.stroke();
+    }
+    // tracks
+    ev.parts.forEach(function (p) {
+      if (p.kind === "g") {
+        ctx.strokeStyle = C.photon; ctx.lineWidth = 1.8 * lw; ctx.setLineDash([5 * dpr, 4 * dpr]);
+        drawPath(p.pts, zNow); ctx.setLineDash([]);
+      } else if (p.kind === "h") {
+        ctx.strokeStyle = C.soft; ctx.lineWidth = 1.3 * lw; drawPath(p.pts, zNow);
+      }
+    });
+    ev.parts.forEach(function (p) {
+      if (p.kind === "mu") { ctx.strokeStyle = C.muon; ctx.lineWidth = 2.4 * lw; drawPath(p.pts, zNow); }
+    });
+    // tracker hits
+    ctx.fillStyle = C.hit;
+    ev.parts.forEach(function (p) {
+      p.hits.forEach(function (h) {
+        if (h[0] > zNow) return;
+        ctx.beginPath(); ctx.arc(SX(h[0]), SY(h[1]), 1.6 * lw, 0, TWO_PI); ctx.fill();
+      });
+    });
+    // muon wall hits: red squares where the muon crossed
+    var hs = Math.max(5 * dpr, 0.3 * KZ);
+    ctx.fillStyle = C.muon; ctx.strokeStyle = C.text; ctx.lineWidth = 0.8 * dpr;
+    ev.mw.forEach(function (h) {
+      if (zNow < h.z) return;
+      ctx.fillRect(SX(h.z) - hs / 2, SY(h.x) - hs / 2, hs, hs);
+      ctx.strokeRect(SX(h.z) - hs / 2, SY(h.x) - hs / 2, hs, hs);
+    });
+    // caption
+    ctx.globalAlpha = Math.min(1, alpha * 1.5);
+    ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+    var xl = 6 * dpr, yl = canvas.height - 6 * dpr;
+    ctx.fillStyle = C.label; ctx.font = fontPx(0.016) + "px system-ui, sans-serif";
+    ctx.fillText("simulated event · top view", xl, yl);
+    ctx.fillStyle = C.text; ctx.font = "600 " + fontPx(0.022, 10) + "px system-ui, sans-serif";
+    ctx.fillText(ev.name, xl, yl - fontPx(0.02));
+    // experiment name (same size, 16 px, in all the displays)
+    var NAME_PX = 16;
+    ctx.globalAlpha = 1; ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillStyle = C.text; ctx.font = "700 " + NAME_PX * dpr + "px system-ui, sans-serif";
+    ctx.fillText("AMBER", 6 * dpr, 5 * dpr);
+    ctx.globalAlpha = 1;
+  }
+
+  function legend() {
+    var el = document.getElementById("amber-event-legend");
+    if (!el) return;
+    var items = [["━", C.beam, "beam"], ["━", C.muon, "muon"], ["━", C.soft, "hadron"],
+                 ["┄", C.photon, "photon"], ["━", C.proton, "recoil proton (TPC)"],
+                 ["■", "rgb(" + C.cher + ")", "RICH Cherenkov light"],
+                 ["■", "rgb(" + C.ecalDep + ")", "ECAL energy"], ["■", "rgb(" + C.hcalDep + ")", "HCAL energy"],
+                 ["■", C.mwHit, "muon wall"], ["■", C.muon, "muon wall hit"],
+                 ["⊙", C.label, "B field"]];
+    el.innerHTML = items.map(function (it) {
+      return '<span class="text-nowrap me-3"><span style="color:' + it[1] + '">' + it[0] + "</span> " + it[2] + "</span>";
+    }).join(" ");
+  }
+
+  function resize() {
+    var w = Math.round(canvas.clientWidth);
+    if (!w) return;
+    dpr = window.devicePixelRatio || 1; W = w;
+    var h = Math.round(w * 0.5);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.height = h + "px";
+    KZ = canvas.width * 0.97 / (Z_MAX - Z_MIN); KX = KZ * EXAG;
+    X0 = canvas.width * 0.015; CY = canvas.height * 0.44;
+    drawStatic();
+  }
+  function setTheme() { C = isDark() ? PALETTES.dark : PALETTES.light; legend(); resize(); }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var ev = null, t0 = 0;
+  resize(); legend();
+  window.addEventListener("resize", function () { resize(); if (reduceMotion) drawEvent(ev, Infinity, 1); });
+  if (window.MutationObserver) {
+    new MutationObserver(function () { setTheme(); if (reduceMotion) drawEvent(ev, Infinity, 1); })
+      .observe(document.documentElement, {attributes: true, attributeFilter: ["data-bs-theme"]});
+  }
+  if (reduceMotion) {
+    var still = function () { ev = nextEvent(); drawEvent(ev, Infinity, 1); };
+    still(); setInterval(still, 4000);
+    return;
+  }
+  function frame(now) {
+    if (!staticLayer || !W) resize();
+    if (!ev) { ev = nextEvent(); t0 = now; }
+    var t = (now - t0) / 1000, grow = (Z_MAX - Z_MIN) / SPEED;
+    if (t > grow + HOLD + FADE) { ev = nextEvent(); t0 = now; t = 0; }
+    var alpha = t > grow + HOLD ? Math.max(0, 1 - (t - grow - HOLD) / FADE) : 1;
+    if (staticLayer && W) drawEvent(ev, Z_MIN + t * SPEED, alpha);
+    window.requestAnimationFrame(frame);
+  }
+  window.requestAnimationFrame(frame);
+})();
+</script>
+<script>
+  // lay the display out at its design width and scale it down as a whole in narrower frames
+  (function () {
+    var f = document.querySelector("figure"), W0 = 560;
+    function fit() {
+      var s = Math.min(1, window.innerWidth / W0);
+      f.style.transformOrigin = "0 0";
+      f.style.transform = s < 1 ? "scale(" + s + ")" : "";
+      f.style.setProperty("margin-left", s < 1 ? "0" : "auto", "important");
+    }
+    fit(); window.addEventListener("resize", fit);
+  })();
+</script>
+</body>
+</html>

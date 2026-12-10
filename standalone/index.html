@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event displays for iframes</title>
+<style>
+  body { margin: 0; padding: 24px max(16px, 4vw); font: 15px/1.5 system-ui, sans-serif; color: #212529; background: #fff; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .grid { display: flex; flex-wrap: wrap; gap: 32px; margin-top: 24px; align-items: flex-start; }
+  .item { flex: 0 1 auto; max-width: 100%; }
+  .item h2 { font-size: 1rem; margin: 0 0 8px; }
+  iframe { display: block; width: 100%; border: 0; }
+  pre { background: #f3f5f7; padding: 8px 10px; border-radius: 4px; font-size: 12px; overflow-x: auto;
+         white-space: pre-wrap; word-break: break-all; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<h1>Event displays for iframes</h1>
+<p>Each display is a standalone page. Copy its iframe code into a Custom HTML block and replace
+<code>BASE_URL</code> with the address where the <code>standalone/</code> files are served.
+Add <code>?theme=dark</code> or <code>?theme=auto</code> to the page address for the dark or the
+visitor's own theme.</p>
+<div class="grid">
+<div class="item" style="width:320px">
+  <h2>CMS</h2>
+  <iframe src="cms.html" title="CMS event display" loading="lazy" style="width:100%;max-width:320px;aspect-ratio:320/412;border:0;"></iframe>
+  <pre>&lt;iframe src=&quot;BASE_URL/cms.html&quot; title=&quot;CMS event display&quot; loading=&quot;lazy&quot; style=&quot;width:100%;max-width:320px;aspect-ratio:320/412;border:0;&quot;&gt;&lt;/iframe&gt;</pre>
+</div>
+<div class="item" style="width:320px">
+  <h2>Super-Kamiokande</h2>
+  <iframe src="sk.html" title="Super-Kamiokande event display" loading="lazy" style="width:100%;max-width:320px;aspect-ratio:320/410;border:0;"></iframe>
+  <pre>&lt;iframe src=&quot;BASE_URL/sk.html&quot; title=&quot;Super-Kamiokande event display&quot; loading=&quot;lazy&quot; style=&quot;width:100%;max-width:320px;aspect-ratio:320/410;border:0;&quot;&gt;&lt;/iframe&gt;</pre>
+</div>
+<div class="item" style="width:400px">
+  <h2>DUNE</h2>
+  <iframe src="dune.html" title="DUNE event display" loading="lazy" style="width:100%;max-width:400px;aspect-ratio:400/280;border:0;"></iframe>
+  <pre>&lt;iframe src=&quot;BASE_URL/dune.html&quot; title=&quot;DUNE event display&quot; loading=&quot;lazy&quot; style=&quot;width:100%;max-width:400px;aspect-ratio:400/280;border:0;&quot;&gt;&lt;/iframe&gt;</pre>
+</div>
+<div class="item" style="width:560px">
+  <h2>AMBER</h2>
+  <iframe src="amber.html" title="AMBER event display" loading="lazy" style="width:100%;max-width:560px;aspect-ratio:560/350;border:0;"></iframe>
+  <pre>&lt;iframe src=&quot;BASE_URL/amber.html&quot; title=&quot;AMBER event display&quot; loading=&quot;lazy&quot; style=&quot;width:100%;max-width:560px;aspect-ratio:560/350;border:0;&quot;&gt;&lt;/iframe&gt;</pre>
+</div>
+<div class="item" style="width:560px">
+  <h2>NA61/SHINE</h2>
+  <iframe src="na61.html" title="NA61/SHINE event display" loading="lazy" style="width:100%;max-width:560px;aspect-ratio:560/332;border:0;"></iframe>
+  <pre>&lt;iframe src=&quot;BASE_URL/na61.html&quot; title=&quot;NA61/SHINE event display&quot; loading=&quot;lazy&quot; style=&quot;width:100%;max-width:560px;aspect-ratio:560/332;border:0;&quot;&gt;&lt;/iframe&gt;</pre>
+</div>
+<div class="item" style="width:560px">
+  <h2>WarsawTPC</h2>
+  <iframe src="warsawtpc.html" title="WarsawTPC event display" loading="lazy" style="width:100%;max-width:560px;aspect-ratio:560/544;border:0;"></iframe>
+  <pre>&lt;iframe src=&quot;BASE_URL/warsawtpc.html&quot; title=&quot;WarsawTPC event display&quot; loading=&quot;lazy&quot; style=&quot;width:100%;max-width:560px;aspect-ratio:560/544;border:0;&quot;&gt;&lt;/iframe&gt;</pre>
+</div>
+<div class="item" style="width:560px">
+  <h2>LUXE</h2>
+  <iframe src="luxe.html" title="LUXE event display" loading="lazy" style="width:100%;max-width:560px;aspect-ratio:560/342;border:0;"></iframe>
+  <pre>&lt;iframe src=&quot;BASE_URL/luxe.html&quot; title=&quot;LUXE event display&quot; loading=&quot;lazy&quot; style=&quot;width:100%;max-width:560px;aspect-ratio:560/342;border:0;&quot;&gt;&lt;/iframe&gt;</pre>
+</div>
+<div class="item" style="width:360px">
+  <h2>DMStack</h2>
+  <iframe src="dmstack.html" title="DMStack event display" loading="lazy" style="width:100%;max-width:360px;aspect-ratio:360/474;border:0;"></iframe>
+  <pre>&lt;iframe src=&quot;BASE_URL/dmstack.html&quot; title=&quot;DMStack event display&quot; loading=&quot;lazy&quot; style=&quot;width:100%;max-width:360px;aspect-ratio:360/474;border:0;&quot;&gt;&lt;/iframe&gt;</pre>
+</div>
+</div>
+</body>
+</html>
