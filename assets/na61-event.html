@@ -1,13 +1,15 @@
 {#- Animated NA61/SHINE (CERN SPS H2 beam line) event display (included by assets/login.html;
     ConfigMap jupyterhub-templates). Top view at true scale (approximate positions, beam from the
     left): target with the Vertex Detector, superconducting dipoles VTX-1 (1.5 T) and VTX-2 (1.1 T)
-    with VTPC-1 and VTPC-2 inside, GTPC and FTPC-1..3 on the beam line, MTPC-L/R, ToF-L/R/F
-    walls, PSD (Projectile Spectator Detector) at the end. Both dipoles bend in the horizontal
-    plane. Simulated, illustrative events: central and peripheral Pb+Pb at 150A GeV/c, Ar+Sc
-    (system-size scan), p+C at 31 GeV/c (T2K neutrino flux). Charged tracks coloured by charge,
-    with TPC clusters; spectators to the PSD. Each event is drawn once and revealed along the
-    beam. Follows the light/dark theme of the hub; still pictures (a new one every 4 s) for
-    prefers-reduced-motion. #}
+    with VTPC-1 and VTPC-2 inside, GTPC and FTPC-1..3 on the beam line, MTPC-L/R, the Geometry
+    Reference Chambers GRC-1/2 behind MTPC-L, the MRPC ToF-L/R walls and the forward F-ToF, and
+    the Projectile Spectator Detector at the end: MPSD with a central hole and FPSD behind it.
+    Layout after the LS2 upgrade (since 2022). Both dipoles bend in the horizontal plane.
+    Simulated, illustrative events: central and peripheral Pb+Pb at 150A GeV/c, Ar+Sc (system-size
+    scan), p+C at 31 GeV/c (T2K neutrino flux). Charged tracks coloured by charge, with TPC
+    clusters; spectators through the MPSD hole to the FPSD. Each event is drawn once and revealed
+    along the beam. Follows the light/dark theme of the hub; still pictures (a new one every 4 s)
+    for prefers-reduced-motion. #}
 <figure class="na61-event mx-auto" style="width: 100%; max-width: 680px;">
   <canvas id="na61-event-canvas" style="width: 100%; display: block;" role="img"
           aria-label="Animation of simulated events in the NA61/SHINE detector at CERN, top view"></canvas>
@@ -31,8 +33,14 @@
     [3.45, 3.85, -0.1, 0.1, ""],                                    // GTPC
     [7.35, 7.75, -0.2, 0.2, ""], [8.4, 9.4, -0.2, 0.2, ""], [10.4, 11.4, -0.2, 0.2, ""],  // FTPCs
     [8.0, 11.9, 0.25, 4.15, "MTPC-L"], [8.0, 11.9, -4.15, -0.25, "MTPC-R"]];
+  // ToF-L/R: MRPC walls (since LS2); F-ToF: forward scintillator wall near the beam
   var TOF = {z0: 12.6, z1: 12.8, ranges: [[0.8, 4.4], [-4.4, -0.8], [0.1, 0.8], [-0.8, -0.1]], cell: 0.3};
-  var PSD = {z0: 17.0, z1: 18.6, half: 0.6, cell: 0.2};
+  var GRC = [[12.0, 12.08], [12.14, 12.22]], GRC_X = [1.9, 2.3];    // GRC-1, GRC-2 (40 cm wide)
+  // Projectile Spectator Detector since LS2: MPSD with a central hole, FPSD behind the hole
+  var PSDS = [{name: "MPSD", z0: 17.0, z1: 18.4,
+               cells: [[-0.5, -0.3], [-0.3, -0.1], [0.1, 0.3], [0.3, 0.5]]},
+              {name: "FPSD", z0: 18.6, z1: 19.3,
+               cells: [[-0.15, -0.05], [-0.05, 0.05], [0.05, 0.15]]}];
   var VD = [0.12, 0.3, 0.06];
   var SPEED = 13, HOLD = 1.5, FADE = 0.35;
 
@@ -90,9 +98,7 @@
         var hit = TOF.ranges.some(function (r) { return xn >= r[0] && xn <= r[1]; });
         if (hit) { ev.tof.push({cell: Math.floor(xn / TOF.cell), x: xn}); pts.push([zn, xn]); break; }
       }
-      if (z < PSD.z0 && zn >= PSD.z0 && Math.abs(xn) < PSD.half) {
-        psd(ev, xn, p); pts.push([zn, xn]); break;
-      }
+      if (psdCross(ev, z, zn, xn, p)) { pts.push([zn, xn]); break; }
       z = zn; x = xn;
       if (inTpc(z, x) && s - lastCl > 0.14) { cl.push([z, x]); lastCl = s; }
       if (Math.round(s / ds) % 3 === 0) pts.push([z, x]);
@@ -100,14 +106,29 @@
     pts.push([z, x]);
     ev.tracks.push({q: q, pts: pts, cl: cl});
   }
-  function psd(ev, x, E) {
-    var cell = Math.floor(x / PSD.cell);
-    ev.psd[cell] = (ev.psd[cell] || 0) + E;
+  // a particle going from z to zn reaches x at a PSD module face: energy into that cell
+  function psdCross(ev, z, zn, x, E) {
+    for (var d = 0; d < PSDS.length; d++) {
+      var m = PSDS[d];
+      if (z < m.z0 && zn >= m.z0) {
+        for (var i = 0; i < m.cells.length; i++) {
+          if (x >= m.cells[i][0] && x < m.cells[i][1]) {
+            var key = d + ":" + i;
+            ev.psd[key] = (ev.psd[key] || 0) + E;
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
-  function spectator(ev, pBeam, x0) {           // neutral spectator: straight to the PSD
-    var a = gauss() * 0.004, x1 = x0 + Math.tan(a) * PSD.z0;
-    ev.spect.push([x0, x1]);
-    if (Math.abs(x1) < PSD.half) psd(ev, x1, pBeam);
+  function spectator(ev, pBeam, x0) {   // neutral spectator: straight on, through the MPSD hole to the FPSD
+    var a = gauss() * 0.004, slope = Math.tan(a), zEnd = Z_MAX;
+    for (var d = 0; d < PSDS.length; d++) {
+      var z = PSDS[d].z0;
+      if (psdCross(ev, z - 0.01, z, x0 + slope * z, pBeam)) { zEnd = z; break; }
+    }
+    ev.spect.push([x0, x0 + slope * zEnd, zEnd]);
   }
   // produced particles: rapidity around midrapidity, exponential pT
   function produce(ev, n, yMid, sigmaY) {
@@ -195,10 +216,15 @@
     TOF.ranges.forEach(function (r) {
       rect(c, TOF.z0, TOF.z1, r[0], r[1]); c.fillStyle = C.tof; c.fill(); c.strokeStyle = C.tofLine; c.stroke();
     });
-    for (var k = -PSD.half / PSD.cell; k < PSD.half / PSD.cell; k++) {
-      rect(c, PSD.z0, PSD.z1, k * PSD.cell, (k + 1) * PSD.cell);
-      c.fillStyle = C.psd; c.fill(); c.strokeStyle = C.psdLine; c.stroke();
-    }
+    GRC.forEach(function (g) {
+      rect(c, g[0], g[1], GRC_X[0], GRC_X[1]); c.fillStyle = C.tofLine; c.fill();
+    });
+    PSDS.forEach(function (m) {
+      m.cells.forEach(function (cl) {
+        rect(c, m.z0, m.z1, cl[0], cl[1]);
+        c.fillStyle = C.psd; c.fill(); c.strokeStyle = C.psdLine; c.stroke();
+      });
+    });
     // labels
     var narrow = W < 420;
     c.fillStyle = C.label; c.textAlign = "center";
@@ -207,8 +233,9 @@
     MAGNETS.forEach(function (m) {
       c.fillText(narrow ? m.label.split(" ")[0] : m.label, SX((m.z0 + m.z1) / 2), SY(m.half) - 3 * dpr);
     });
-    c.fillText("ToF", SX((TOF.z0 + TOF.z1) / 2), SY(4.4) - 3 * dpr);
-    c.fillText("PSD", SX((PSD.z0 + PSD.z1) / 2), SY(PSD.half) - 3 * dpr);
+    c.fillText(narrow ? "ToF-L" : "ToF-L (MRPC)", SX((TOF.z0 + TOF.z1) / 2), SY(4.4) - 3 * dpr);
+    c.fillText("MPSD", SX((PSDS[0].z0 + PSDS[0].z1) / 2), SY(0.5) - 3 * dpr);
+    c.fillText("FPSD", SX((PSDS[1].z0 + PSDS[1].z1) / 2) + (narrow ? 4 * dpr : 0), SY(0.15) - 3 * dpr);
     c.textBaseline = "middle";
     TPCS.forEach(function (t) {
       if (!t[4]) return;
@@ -218,6 +245,12 @@
     if (!narrow) {
       c.font = fontPx(0.015) + "px system-ui, sans-serif"; c.textBaseline = "top";
       c.fillText("GTPC, FTPCs on the beam line", SX(9.9), SY(-0.25) + 3 * dpr);
+      c.textBaseline = "bottom";
+      c.fillText("GRC", SX((GRC[0][0] + GRC[1][1]) / 2), SY(GRC_X[1]) - 2 * dpr);
+      c.textBaseline = "middle"; c.textAlign = "left";
+      c.fillText("F-ToF", SX(TOF.z1) + 3 * dpr, SY(0.45));
+      c.textAlign = "center"; c.textBaseline = "top";
+      c.fillText("ToF-R (MRPC)", SX((TOF.z0 + TOF.z1) / 2), SY(-4.4) + 3 * dpr);
     }
     // scale bar
     var y0 = canvas.height - 8 * dpr, x1 = SX(Z_MAX), x0 = x1 - 5 * K;
@@ -241,7 +274,8 @@
     var keys = Object.keys(ev.psd);
     keys.forEach(function (k) {
       var E = ev.psd[k], f = Math.min(1, 0.15 + 0.85 * Math.log(1 + E) / Math.log(1 + 2000));
-      rect(c, PSD.z0, PSD.z1, k * PSD.cell, (+k + 1) * PSD.cell);
+      var kk = k.split(":"), m = PSDS[+kk[0]], cl = m.cells[+kk[1]];
+      rect(c, m.z0, m.z1, cl[0], cl[1]);
       c.fillStyle = "rgba(" + C.psdDep + "," + (0.4 + 0.6 * f).toFixed(2) + ")"; c.fill();
     });
     // ToF hits
@@ -252,7 +286,7 @@
     // spectators
     c.strokeStyle = C.spect; c.lineWidth = lw; c.setLineDash([4 * dpr, 3 * dpr]);
     ev.spect.forEach(function (s) {
-      c.beginPath(); c.moveTo(SX(0), SY(s[0])); c.lineTo(SX(PSD.z0), SY(s[1])); c.stroke();
+      c.beginPath(); c.moveTo(SX(0), SY(s[0])); c.lineTo(SX(s[2]), SY(s[1])); c.stroke();
     });
     c.setLineDash([]);
     // tracks and TPC clusters
@@ -303,7 +337,7 @@
     var items = [["━", C.beam, "beam"], ["━", "rgb(" + C.pos + ")", "positive track (+)"],
                  ["━", "rgb(" + C.neg + ")", "negative track (\u2212)"], ["▪", C.label, "TPC clusters"],
                  ["┄", C.spect, "neutral spectators"], ["■", C.tofHit, "ToF hit"],
-                 ["■", "rgb(" + C.psdDep + ")", "PSD energy"],
+                 ["■", "rgb(" + C.psdDep + ")", "MPSD/FPSD energy"],
                  ["⊙", C.label, "B field"]];
     el.innerHTML = items.map(function (it) {
       return '<span class="text-nowrap me-3"><span style="color:' + it[1] + '">' + it[0] + "</span> " + it[2] + "</span>";

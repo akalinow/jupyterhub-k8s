@@ -124,11 +124,13 @@ stop in the magnet yokes, calorimeters and muon filters; RICH-1 Cherenkov light,
 deposits and muon wall hits as in the CMS display.
 
 Next to it (below it on narrow screens) is the NA61/SHINE display (`assets/na61-event.html`,
-CERN SPS H2 beam line): top view at true scale, approximate positions (target with the Vertex
-Detector, VTX-1 1.5 T and VTX-2 1.1 T with VTPC-1/2, GTPC and FTPCs on the beam line, MTPC-L/R,
-ToF walls, PSD). Events: central and peripheral Pb+Pb at 150A GeV/c, Ar+Sc (system-size scan),
+CERN SPS H2 beam line): top view at true scale, approximate positions, layout after the LS2
+upgrade (since 2022): target with the Vertex Detector, VTX-1 1.5 T and VTX-2 1.1 T with VTPC-1/2,
+GTPC and FTPCs on the beam line, MTPC-L/R, Geometry Reference Chambers GRC-1/2, MRPC ToF-L/R
+walls and the forward F-ToF, Projectile Spectator Detector in two parts (MPSD with a central hole,
+FPSD behind it). Events: central and peripheral Pb+Pb at 150A GeV/c, Ar+Sc (system-size scan),
 p + C at 31 GeV/c (T2K neutrino flux); charged tracks coloured by charge with TPC clusters,
-ToF hits, neutral spectators and their energy in the PSD. Each event is drawn once and revealed
+ToF hits, neutral spectators through the MPSD hole and their energy in the MPSD/FPSD. Each event is drawn once and revealed
 along the beam, so hundreds of tracks animate smoothly.
 
 Under them is the WarsawTPC display (`assets/warsawtpc-event.html`, formerly ELITPC): active-target
